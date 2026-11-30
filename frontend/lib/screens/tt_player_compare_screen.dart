@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/tt_player.dart';
 import '../services/api_service.dart';
+import '../widgets/category_toggle_bar.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/ranking_graph.dart';
 
@@ -22,6 +23,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     with TickerProviderStateMixin {
   TableTennisPlayer? _playerA;
   TableTennisPlayer? _playerB;
+  String _selectedGender = 'M';
 
   bool _searchingA = false;
   bool _searchingB = false;
@@ -51,6 +53,8 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     _playerA = widget.playerA;
     if (_playerA != null) {
       _ctrlA.text = _playerA!.name;
+      _selectedGender =
+          (_playerA!.gender ?? 'M').toUpperCase() == 'F' ? 'F' : 'M';
     }
 
     _fadeCtrl = AnimationController(
@@ -70,6 +74,28 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  void _setGender(String nextGender) {
+    if (_selectedGender == nextGender) return;
+    _debounceA?.cancel();
+    _debounceB?.cancel();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selectedGender = nextGender;
+      _playerA = null;
+      _playerB = null;
+      _ctrlA.clear();
+      _ctrlB.clear();
+      _resultsA = [];
+      _resultsB = [];
+      _noResultsA = false;
+      _noResultsB = false;
+      _searchingA = false;
+      _searchingB = false;
+      _comparing = false;
+      _showComparison = false;
+    });
   }
 
   void _onSearchA(String q) {
@@ -107,14 +133,18 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
   }
 
   Future<void> _doSearch(String q, bool isA) async {
+    final requestedGender = _selectedGender;
     setState(() {
-      if (isA)
+      if (isA) {
         _searchingA = true;
-      else
+      } else {
         _searchingB = true;
+      }
     });
     try {
-      final res = await ApiService().searchTtPlayers(q, size: 5);
+      final res = await ApiService()
+          .searchTtPlayers(q, size: 5, gender: requestedGender);
+      if (!mounted || requestedGender != _selectedGender) return;
       setState(() {
         if (isA) {
           _resultsA = res.items.where((p) => p.id != _playerB?.id).toList();
@@ -127,16 +157,20 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     } catch (e) {
       // Handle error
     } finally {
-      setState(() {
-        if (isA)
-          _searchingA = false;
-        else
-          _searchingB = false;
-      });
+      if (mounted) {
+        setState(() {
+          if (isA) {
+            _searchingA = false;
+          } else {
+            _searchingB = false;
+          }
+        });
+      }
     }
   }
 
   void _selectA(TableTennisPlayer p) {
+    if ((p.gender ?? 'M').toUpperCase() != _selectedGender) return;
     setState(() {
       _playerA = p;
       _resultsA = [];
@@ -148,6 +182,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
   }
 
   void _selectB(TableTennisPlayer p) {
+    if ((p.gender ?? 'M').toUpperCase() != _selectedGender) return;
     setState(() {
       _playerB = p;
       _resultsB = [];
@@ -253,6 +288,13 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       padding: const EdgeInsets.all(20),
       child: Column(
         children: [
+          CategoryToggleBar(
+            selectedValue: _selectedGender,
+            options: CategoryToggleBar.mFOptions,
+            accentColor: _kGreen,
+            onChanged: _setGender,
+          ),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -424,7 +466,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  p.country ?? 'Unknown',
+                  '${p.country ?? 'Unknown'} • ${(p.gender ?? 'M').toUpperCase() == 'F' ? "Women's" : "Men's"}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -618,7 +660,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
                   ),
                 ),
                 subtitle: Text(
-                  p.country ?? 'Unknown',
+                  '${p.country ?? 'Unknown'} • ${(p.gender ?? 'M').toUpperCase() == 'F' ? "Women's" : "Men's"}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

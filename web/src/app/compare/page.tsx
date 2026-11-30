@@ -1,20 +1,40 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ArrowLeftRight, X, Search, Loader2, TrendingUp } from 'lucide-react';
 import { UnifiedAthlete, HistoryPoint } from '@/types';
 import { searchAthletes, getAthleteById, getAthleteHistory } from '@/lib/localDataService';
-import { useSports } from '@/context/SportsContext';
-import { Sport, parseSport, formatRank, isRanked } from '@/lib/sports';
+import { useSports, GenderType } from '@/context/SportsContext';
+import {
+  Sport,
+  parseSport,
+  parseCategory,
+  isTeamSport as checkTeamSport,
+  getCategoryLabel,
+  getSportEmoji,
+  formatRank,
+  isRanked,
+} from '@/lib/sports';
 import { formatMonthYear } from '@/lib/format';
 import { useElementWidth } from '@/hooks/useElementWidth';
 import { useOverlay } from '@/hooks/useOverlay';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { SportPills } from '@/components/ui/SportPills';
+import { CategoryToggle } from '@/components/ui/CategoryToggle';
 
 type Slot = 'A' | 'B';
+
+function formatAthleteMeta(athlete: UnifiedAthlete): string {
+  const category = getCategoryLabel(athlete.sport, athlete.gender);
+  if (checkTeamSport(athlete.sport)) {
+    return athlete.country && athlete.country !== athlete.name
+      ? `${athlete.country} • ${category} Team`
+      : `${category} Team`;
+  }
+  return `${athlete.country} • ${category}`;
+}
 
 // Full class names (not built dynamically) so Tailwind can see them.
 const SLOT_STYLES: Record<Slot, { text: string; groupHoverText: string; border: string }> = {
@@ -119,12 +139,14 @@ function useAthleteHistory(athlete: UnifiedAthlete | null): HistoryPoint[] {
 
 interface SelectorProps {
   slot: Slot;
+  sport: Sport;
   player: UnifiedAthlete | null;
   onOpen: () => void;
 }
 
-function PlayerSelector({ slot, player, onOpen }: SelectorProps) {
+function PlayerSelector({ slot, sport, player, onOpen }: SelectorProps) {
   const styles = SLOT_STYLES[slot];
+  const entityLabel = checkTeamSport(sport) ? 'Team' : 'Player';
   return (
     <button
       type="button"
@@ -147,10 +169,12 @@ function PlayerSelector({ slot, player, onOpen }: SelectorProps) {
       </div>
       <div className="flex-1 min-w-0">
         <div className={`font-bold text-slate-900 text-xs sm:text-sm truncate ${styles.groupHoverText} transition-colors`}>
-          {player?.name || `Select Player ${slot}`}
+          {player?.name || `Select ${entityLabel} ${slot}`}
         </div>
         <div className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">
-          {player ? `${player.country} • ${isRanked(player.ranking) ? `Rank #${player.ranking}` : 'Unranked'}` : 'Loading…'}
+          {player
+            ? `${formatAthleteMeta(player)} • ${isRanked(player.ranking) ? `Rank #${player.ranking}` : 'Unranked'}`
+            : 'Loading…'}
         </div>
       </div>
       <span className={`text-xs ${styles.text} font-bold shrink-0`}>Change</span>
@@ -160,24 +184,35 @@ function PlayerSelector({ slot, player, onOpen }: SelectorProps) {
 
 function ComparePageContent() {
   const searchParams = useSearchParams();
-  const { sport, gender, setSport } = useSports();
+  const { sport, gender, setSport, setGender } = useSports();
+  const isTeamSport = checkTeamSport(sport);
+  const categoryLabel = getCategoryLabel(sport, gender);
+  const entitySingular = isTeamSport ? 'Team' : 'Athlete';
+  const entityPlural = isTeamSport ? 'Teams' : 'Athletes';
 
-  // A ?player1= link (from a profile page) only applies to the sport it was opened with:
-  // IDs are not unique across sports, so it must not be re-used after switching sport.
-  const [linkedPlayer] = useState(() => ({
-    id: searchParams.get('player1') || '',
-    sport: parseSport(searchParams.get('sport')) ?? sport,
-  }));
-  const player1Id = linkedPlayer.sport === sport ? linkedPlayer.id : '';
+  // A ?player1= link (from a profile page) applies until the user switches sport or category.
+  const urlPlayer1 = searchParams.get('player1') || '';
+  const urlSportParam = parseSport(searchParams.get('sport'));
+  const [ignoredPlayer1, setIgnoredPlayer1] = useState<string | null>(null);
+  const player1Id =
+    urlPlayer1 && urlPlayer1 !== ignoredPlayer1 && (!urlSportParam || urlSportParam === sport)
+      ? urlPlayer1
+      : '';
 
-  const [selection, setSelection] = useState<{ sport: Sport; a: UnifiedAthlete | null; b: UnifiedAthlete | null }>({
+  const [selection, setSelection] = useState<{
+    sport: Sport;
+    gender: GenderType;
+    a: UnifiedAthlete | null;
+    b: UnifiedAthlete | null;
+  }>({
     sport,
+    gender,
     a: null,
     b: null,
   });
-  // Never show players from a previously selected sport while the new defaults load.
-  const playerA = selection.sport === sport ? selection.a : null;
-  const playerB = selection.sport === sport ? selection.b : null;
+  // Never show players from a previously selected sport or category while the new defaults load.
+  const playerA = selection.sport === sport && selection.gender === gender ? selection.a : null;
+  const playerB = selection.sport === sport && selection.gender === gender ? selection.b : null;
 
   const historyA = useAthleteHistory(playerA);
   const historyB = useAthleteHistory(playerB);
@@ -192,24 +227,55 @@ function ComparePageContent() {
   const [chartRef, chartWidth] = useElementWidth<HTMLDivElement>();
   const maxTimelinePoints = chartWidth > 0 && chartWidth < 520 ? 6 : 12;
 
-  const closeSearchModal = useCallback(() => {
+  const closeSearchModal = () => {
     setSearchSlot(null);
     setSearchQuery('');
-  }, []);
+  };
   useOverlay(searchSlot !== null, closeSearchModal);
 
-  // Default match-up: the linked player (if any) vs. the best-ranked player of the same gender.
+  const clearLinkedPlayer = () => {
+    if (!urlPlayer1) return;
+    setIgnoredPlayer1(urlPlayer1);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('player1')) {
+      url.searchParams.delete('player1');
+      window.history.replaceState(null, '', url.toString());
+    }
+  };
+
+  const handleSportChange = (nextSport: Sport) => {
+    clearLinkedPlayer();
+    closeSearchModal();
+    setSport(nextSport);
+  };
+
+  const handleGenderChange = (nextGender: GenderType) => {
+    clearLinkedPlayer();
+    closeSearchModal();
+    setGender(nextGender);
+  };
+
+  // Default match-up: the linked player (if any) vs. the best-ranked peer in the same category.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         let a = player1Id ? await getAthleteById(player1Id, sport) : null;
         if (a && a.sport !== sport) a = null;
-        const pool = await searchAthletes({ sport, gender: a?.gender ?? gender, pageSize: 3 });
+
+        // Strictly enforce same-category matchups: align category to a deep-linked profile.
+        const linkedGender = a ? parseCategory(a.gender) : null;
+        if (linkedGender && linkedGender !== gender) {
+          if (!cancelled) setGender(linkedGender);
+          return;
+        }
+
+        const activeGender = linkedGender ?? gender;
+        const pool = await searchAthletes({ sport, gender: activeGender, pageSize: 3 });
         const items = pool.items || [];
         a = a ?? items[0] ?? null;
         const b = items.find((p) => p.id !== a?.id) ?? null;
-        if (!cancelled) setSelection({ sport, a, b });
+        if (!cancelled) setSelection({ sport, gender: activeGender, a, b });
       } catch (err) {
         console.error('Failed loading default players for compare', err);
       }
@@ -217,14 +283,15 @@ function ComparePageContent() {
     return () => {
       cancelled = true;
     };
-  }, [sport, player1Id, gender]);
+  }, [sport, player1Id, gender, setGender]);
 
-  // Athlete picker search (debounced, stale responses ignored)
-  const searchKey = `${sport}|${debouncedSearch}`;
+  // Athlete/team picker search (debounced, strictly scoped to active sport + category)
+  const searchKeyPrefix = `${sport}|${gender}|`;
+  const searchKey = `${searchKeyPrefix}${debouncedSearch}`;
   useEffect(() => {
     if (!debouncedSearch) return;
     let cancelled = false;
-    searchAthletes({ sport, query: debouncedSearch, pageSize: 12 })
+    searchAthletes({ sport, gender, query: debouncedSearch, pageSize: 12 })
       .then((data) => {
         if (!cancelled) setSearchState({ key: searchKey, items: data.items || [] });
       })
@@ -232,14 +299,23 @@ function ComparePageContent() {
     return () => {
       cancelled = true;
     };
-  }, [sport, debouncedSearch, searchKey]);
+  }, [sport, gender, debouncedSearch, searchKey]);
 
-  const isSearching = trimmedSearch !== '' && searchState.key !== `${sport}|${trimmedSearch}`;
-  const searchResults = trimmedSearch && searchState.key.startsWith(`${sport}|`) ? searchState.items : [];
+  const isSearching = trimmedSearch !== '' && searchState.key !== `${searchKeyPrefix}${trimmedSearch}`;
+  const searchResults = trimmedSearch && searchState.key.startsWith(searchKeyPrefix) ? searchState.items : [];
   const otherSelected = searchSlot === 'A' ? playerB : playerA;
 
   const selectAthlete = (athlete: UnifiedAthlete) => {
-    setSelection((s) => ({ ...s, sport, [searchSlot === 'A' ? 'a' : 'b']: athlete }));
+    if ((parseCategory(athlete.gender) ?? gender) !== gender) return;
+    setSelection((s) => {
+      const samePool = s.sport === sport && s.gender === gender;
+      return {
+        sport,
+        gender,
+        a: searchSlot === 'A' ? athlete : samePool ? s.a : null,
+        b: searchSlot === 'B' ? athlete : samePool ? s.b : null,
+      };
+    });
     closeSearchModal();
   };
 
@@ -300,7 +376,6 @@ function ComparePageContent() {
     : [];
 
   // --- Stats rows -----------------------------------------------------------
-  const isTeamSport = sport === 'Football' || sport === 'Basketball';
   const statRows: { label: string; a: React.ReactNode; b: React.ReactNode; winner: Slot | null; emphasise?: boolean }[] =
     playerA && playerB
       ? [
@@ -371,23 +446,34 @@ function ComparePageContent() {
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6 w-full max-w-6xl mx-auto pb-12">
-      <h1 className="sr-only">Compare Athletes</h1>
+      <h1 className="sr-only">Compare {entityPlural}</h1>
 
-      {/* Sport Selector */}
-      <SportPills value={sport} onChange={setSport} />
+      {/* Sport Selector & Category Switcher */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <SportPills value={sport} onChange={handleSportChange} />
+        <CategoryToggle
+          sport={sport}
+          value={gender}
+          onChange={handleGenderChange}
+          className="w-full sm:w-auto self-start xl:self-auto shrink-0"
+        />
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
         {/* Left Info Panel (desktop only — on phones the selectors explain themselves) */}
         <div className="hidden lg:flex lg:col-span-3 flex-col gap-4">
           <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-100 shadow-xs flex flex-col gap-4 sm:gap-5 lg:sticky lg:top-4">
             <h3 className="flex items-center gap-2 text-base sm:text-lg font-bold text-slate-800 mb-0.5">
-              <span aria-hidden="true">👤</span> Athlete Comparison
+              <span aria-hidden="true">{getSportEmoji(sport)}</span> {entitySingular} Comparison
             </h3>
 
             <div className="flex flex-col gap-3 sm:gap-4 text-xs font-medium text-slate-600">
-              <p>Select any two athletes from the cached dataset to compare their profile stats and ranking history timelines.</p>
+              <p>
+                Select any two {categoryLabel.toLowerCase()} {sport.toLowerCase()} {entityPlural.toLowerCase()} to compare
+                their profile stats and ranking history timelines.
+              </p>
               <div className="p-3 bg-pink-50 rounded-2xl border border-pink-100 text-[#FA2E72] font-semibold text-xs">
-                💡 Tip: Click either player card to change it, or use the swap button to flip sides.
+                💡 Tip: Click either {entitySingular.toLowerCase()} card to change it, or use the swap button to flip sides.
               </div>
             </div>
           </div>
@@ -398,14 +484,14 @@ function ComparePageContent() {
           {/* Player Selectors */}
           <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-100 shadow-xs flex flex-col gap-4">
             <div className="flex flex-col lg:flex-row items-center justify-between gap-3 lg:gap-4">
-              <PlayerSelector slot="A" player={playerA} onOpen={() => setSearchSlot('A')} />
+              <PlayerSelector slot="A" sport={sport} player={playerA} onOpen={() => setSearchSlot('A')} />
 
               <button
                 type="button"
                 onClick={swapPlayers}
                 disabled={!playerA || !playerB}
-                aria-label="Swap players"
-                title="Swap players"
+                aria-label={`Swap ${entityPlural.toLowerCase()}`}
+                title={`Swap ${entityPlural.toLowerCase()}`}
                 className="group/swap relative flex items-center justify-center w-14 h-9 lg:w-12 lg:h-12 rounded-full text-slate-400 hover:text-[#FA2E72] hover:bg-pink-50 active:bg-pink-50 transition-colors cursor-pointer shrink-0 my-[-4px] lg:my-0 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-slate-300"
               >
                 <span className="flex items-center gap-1 font-extrabold text-xs lg:text-xl lg:group-hover/swap:opacity-0 transition-opacity">
@@ -415,16 +501,21 @@ function ComparePageContent() {
                 <ArrowLeftRight className="hidden lg:block absolute w-5 h-5 opacity-0 group-hover/swap:opacity-100 group-focus-visible/swap:opacity-100 transition-opacity" />
               </button>
 
-              <PlayerSelector slot="B" player={playerB} onOpen={() => setSearchSlot('B')} />
+              <PlayerSelector slot="B" sport={sport} player={playerB} onOpen={() => setSearchSlot('B')} />
             </div>
           </div>
 
           {/* Comparison Stats Section */}
           {playerA && playerB && (
             <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-100 shadow-xs flex flex-col gap-5 sm:gap-6">
-              <h3 className="flex items-center gap-2 text-base sm:text-lg font-bold text-slate-800">
-                <span aria-hidden="true">📈</span> Player Head-to-Head Comparison
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-base sm:text-lg font-bold text-slate-800">
+                  <span aria-hidden="true">📈</span> {entitySingular} Head-to-Head Comparison
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-100 text-[11px] font-bold text-[#E02263] shrink-0">
+                  {categoryLabel}
+                </span>
+              </div>
 
               {/* Headers */}
               <div className="flex items-center justify-between gap-2 px-1 sm:px-6">
@@ -441,7 +532,7 @@ function ComparePageContent() {
                   </div>
                   <div className="min-w-0">
                     <div className="font-bold text-slate-900 text-xs sm:text-sm truncate">{playerA.name}</div>
-                    <div className="text-[10px] font-semibold text-slate-500 truncate">{playerA.country}</div>
+                    <div className="text-[10px] font-semibold text-slate-500 truncate">{formatAthleteMeta(playerA)}</div>
                   </div>
                 </div>
 
@@ -450,7 +541,7 @@ function ComparePageContent() {
                 <div className="flex items-center gap-2 sm:gap-3 justify-end flex-1 text-right min-w-0">
                   <div className="min-w-0">
                     <div className="font-bold text-slate-900 text-xs sm:text-sm truncate">{playerB.name}</div>
-                    <div className="text-[10px] font-semibold text-slate-500 truncate">{playerB.country}</div>
+                    <div className="text-[10px] font-semibold text-slate-500 truncate">{formatAthleteMeta(playerB)}</div>
                   </div>
                   <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 border-white shadow-xs shrink-0 bg-slate-200 flex items-center justify-center">
                     <AthleteImage
@@ -642,13 +733,18 @@ function ComparePageContent() {
             {/* Grab handle */}
             <div className="sm:hidden mx-auto -mt-2 h-1.5 w-10 rounded-full bg-slate-200" aria-hidden="true" />
 
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 id="compare-search-title" className="font-bold text-slate-900 text-base">
-                Select Athlete for Player {searchSlot}
-              </h3>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 id="compare-search-title" className="font-bold text-slate-900 text-base truncate">
+                  Select {entitySingular} {searchSlot}
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-pink-50 border border-pink-100 text-[11px] font-bold text-[#E02263] shrink-0">
+                  {categoryLabel}
+                </span>
+              </div>
               <button
                 onClick={closeSearchModal}
-                className="p-2 -mr-1 hover:bg-slate-100 active:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-2 -mr-1 hover:bg-slate-100 active:bg-slate-100 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
@@ -666,10 +762,10 @@ function ComparePageContent() {
                 inputMode="search"
                 enterKeyHint="search"
                 autoComplete="off"
-                aria-label={`Search ${sport} athletes`}
+                aria-label={`Search ${categoryLabel} ${sport} ${entityPlural.toLowerCase()}`}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search athlete by name..."
+                placeholder={`Search ${categoryLabel.toLowerCase()} ${entitySingular.toLowerCase()} by name...`}
                 className="w-full bg-slate-50 border border-slate-200 rounded-full py-2.5 pl-9.5 pr-4 text-base sm:text-sm focus:outline-none focus:border-[#FA2E72] focus:bg-white"
                 autoFocus
               />
@@ -682,7 +778,7 @@ function ComparePageContent() {
             >
               {!trimmedSearch ? (
                 <div className="py-8 text-center text-sm text-slate-400">
-                  Type a name to search {sport.toLowerCase()} athletes...
+                  Type a name to search {categoryLabel.toLowerCase()} {sport.toLowerCase()} {entityPlural.toLowerCase()}...
                 </div>
               ) : searchResults.length === 0 ? (
                 isSearching ? (
@@ -690,7 +786,9 @@ function ComparePageContent() {
                     <Loader2 className="w-6 h-6 text-[#FA2E72] animate-spin" />
                   </div>
                 ) : (
-                  <div className="py-8 text-center text-sm text-slate-400">No athletes match &quot;{trimmedSearch}&quot;.</div>
+                  <div className="py-8 text-center text-sm text-slate-400">
+                    No {categoryLabel.toLowerCase()} {entityPlural.toLowerCase()} match &quot;{trimmedSearch}&quot;.
+                  </div>
                 )
               ) : (
                 searchResults.map((athlete) => {
@@ -717,10 +815,7 @@ function ComparePageContent() {
                         </div>
                         <div className="min-w-0">
                           <div className="font-bold text-slate-800 text-sm truncate">{athlete.name}</div>
-                          <div className="text-xs text-slate-400 truncate">
-                            {athlete.country}
-                            {!isTeamSport && athlete.gender ? ` • ${athlete.gender}` : ''}
-                          </div>
+                          <div className="text-xs text-slate-400 truncate">{formatAthleteMeta(athlete)}</div>
                         </div>
                       </div>
                       <div className="text-xs font-bold text-[#FA2E72] shrink-0 pl-2">

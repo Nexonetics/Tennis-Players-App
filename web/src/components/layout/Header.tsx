@@ -20,7 +20,7 @@ import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { UnifiedAthlete } from '@/types';
 import { searchAllAthletes } from '@/lib/localDataService';
 import { useOverlay } from '@/hooks/useOverlay';
-import { getSportEmoji } from '@/lib/sports';
+import { getSportEmoji, getCategoryLabel } from '@/lib/sports';
 
 // Fallback athlete avatar component
 const AthleteSearchResultAvatar = ({
@@ -102,7 +102,7 @@ const SearchResultRow = ({
           </span>
         </div>
         <span className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
-          {player.country} ({player.countryCode}) •{' '}
+          {player.country} ({player.countryCode}) • {getCategoryLabel(player.sport, player.gender)} •{' '}
           {player.ranking && player.ranking < 9999 ? `Rank #${player.ranking}` : 'Unranked'}
         </span>
       </div>

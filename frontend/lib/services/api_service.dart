@@ -732,6 +732,37 @@ class ApiService {
 
   // ── Football ─────────────────────────────────────────────────────────────
 
+  static const Map<String, String> _footballTeamAliases = {
+    'china': 'china pr',
+    'united states': 'usa',
+    'north korea': 'korea dpr',
+    'dpr korea': 'korea dpr',
+    'south korea': 'korea republic',
+    'hong kong': 'hong kong, china',
+    'brunei': 'brunei darussalam',
+    'st. kitts and nevis': 'st kitts and nevis',
+    'st. lucia': 'st lucia',
+    'st. vincent / grenadines': 'st vincent and the grenadines',
+  };
+
+  static String _canonicalFootballName(String name) {
+    final lower = name.toLowerCase().trim();
+    return _footballTeamAliases[lower] ?? lower;
+  }
+
+  static List<FootballNationalTeam> _dedupeFootballTeams(
+      List<FootballNationalTeam> teams) {
+    final seenKeys = <String>{};
+    final result = <FootballNationalTeam>[];
+    for (final team in teams) {
+      final key = '${team.category.toLowerCase()}|${_canonicalFootballName(team.name)}';
+      if (seenKeys.add(key)) {
+        result.add(team);
+      }
+    }
+    return result;
+  }
+
   Future<FootballNationalTeamListResponse> searchFootballTeams(
     String query, {
     int page = 1,
@@ -740,12 +771,18 @@ class ApiService {
   }) async {
     if (useLocalDatabase) {
       await _loadLocalDataIfNeeded();
-      final q = query.toLowerCase();
-      var list = _localFootballTeams!
-          .where((p) => p.name.toLowerCase().contains(q))
-          .toList();
+      final q = query.toLowerCase().trim();
+      var list = _localFootballTeams!.where((p) {
+        final nameLower = p.name.toLowerCase();
+        if (nameLower.contains(q)) return true;
+        final canonical = _canonicalFootballName(p.name);
+        return _footballTeamAliases.entries.any(
+          (e) => e.value == canonical && e.key.contains(q),
+        );
+      }).toList();
       if (category != null) {
-        list = list.where((p) => p.category == category).toList();
+        final targetCategory = category.toLowerCase();
+        list = list.where((p) => p.category.toLowerCase() == targetCategory).toList();
       }
 
       list.sort((a, b) {
@@ -754,6 +791,8 @@ class ApiService {
         if (b.ranking == null) return -1;
         return a.ranking!.compareTo(b.ranking!);
       });
+
+      list = _dedupeFootballTeams(list);
 
       final total = list.length;
       final start = (page - 1) * size;
@@ -1113,7 +1152,8 @@ class ApiService {
         }).toList();
 
         if (category != null) {
-          list = list.where((p) => p.category == category).toList();
+          final targetCategory = category.toLowerCase();
+          list = list.where((p) => p.category.toLowerCase() == targetCategory).toList();
         }
 
         list.sort((a, b) {

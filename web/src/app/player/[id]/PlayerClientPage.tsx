@@ -8,7 +8,7 @@ import { UnifiedAthlete, HistoryPoint } from '@/types';
 import { getAthleteById, getAthleteHistory } from '@/lib/localDataService';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { formatMonthYear, formatFullDate } from '@/lib/format';
-import { formatRank, isRanked } from '@/lib/sports';
+import { formatRank, isRanked, isTeamSport, getCategoryLabel } from '@/lib/sports';
 import { RankingHistoryChart } from '@/components/player/RankingHistoryChart';
 
 interface TeamExtraInfo {
@@ -119,7 +119,8 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
     );
   }
 
-  const isTeam = athlete.sport === 'Football' || athlete.sport === 'Basketball';
+  const isTeam = isTeamSport(athlete.sport);
+  const categoryLabel = getCategoryLabel(athlete.sport, athlete.gender);
   const extra = (athlete.extraInfo || {}) as TeamExtraInfo;
   // Tennis / table tennis publish real ranking points; team datasets only get an estimate from rank.
   const hasOfficialPoints = Number(athlete.extraInfo?.points) > 0;
@@ -139,6 +140,12 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
 
   // Ranking history for the chart (samples across entire career timeline)
   const recentHistory = sampleTimeline(history, 12);
+
+  const compareParams = new URLSearchParams({
+    player1: athlete.id,
+    sport: athlete.sport,
+  });
+  if (athlete.gender) compareParams.set('gender', athlete.gender);
 
   return (
     <div className="flex flex-col gap-5 sm:gap-8 w-full max-w-6xl mx-auto pb-16">
@@ -177,7 +184,7 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-1.5 sm:gap-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider bg-white/20 backdrop-blur-md px-3 py-1 rounded-full w-fit mx-auto md:mx-0">
               <span>{athlete.sport}</span>
               <span>•</span>
-              <span>{isTeam ? 'Team' : athlete.gender}</span>
+              <span>{isTeam ? `${categoryLabel} Team` : categoryLabel}</span>
               <span>•</span>
               <span>{athlete.country} ({athlete.countryCode})</span>
             </div>
@@ -223,7 +230,7 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
           {/* Quick Action buttons */}
           <div className="flex items-center justify-center gap-3 shrink-0 w-full md:w-auto">
             <Link
-              href={`/compare?player1=${athlete.id}&sport=${encodeURIComponent(athlete.sport)}`}
+              href={`/compare?${compareParams.toString()}`}
               className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-[#FA2E72] hover:bg-pink-50 rounded-2xl text-sm font-extrabold shadow-lg transition-transform active:scale-95 w-full md:w-auto"
             >
               <ArrowLeftRight className="w-4 h-4" />

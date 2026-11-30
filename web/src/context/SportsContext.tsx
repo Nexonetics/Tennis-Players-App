@@ -2,11 +2,11 @@
 
 import React, { createContext, useContext, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { useSearchParams, usePathname } from 'next/navigation';
-import { Sport, parseSport } from '@/lib/sports';
+import { Sport, GenderCategory, parseSport, parseCategory } from '@/lib/sports';
 import { normalizePath } from '@/lib/nav';
 
 export type SportType = Sport;
-export type GenderType = 'Men' | 'Women';
+export type GenderType = GenderCategory;
 
 interface SportsContextType {
   sport: SportType;
@@ -25,14 +25,6 @@ const STORAGE_CHANGE_EVENT = 'sports-app-storage-change';
 
 /** Pages whose URL always mirrors the active sport/gender (so links and refreshes keep them). */
 const URL_SYNCED_PATHS = ['/rankings', '/search', '/compare'];
-
-function parseGender(val: string | null): GenderType | null {
-  if (!val) return null;
-  const lower = val.toLowerCase();
-  if (lower === 'women' || lower === 'wta' || lower === 'f' || lower === 'female') return 'Women';
-  if (lower === 'men' || lower === 'atp' || lower === 'm' || lower === 'male') return 'Men';
-  return null;
-}
 
 // --- localStorage as an external store (safe for static pre-rendering + hydration) ---
 
@@ -64,7 +56,7 @@ function subscribeToStorage(onChange: () => void) {
 }
 
 const getStoredSport = () => parseSport(readStorage(LOCAL_STORAGE_SPORT));
-const getStoredGender = () => parseGender(readStorage(LOCAL_STORAGE_GENDER));
+const getStoredGender = () => parseCategory(readStorage(LOCAL_STORAGE_GENDER));
 const getServerSnapshot = () => null;
 
 export const SportsProviderInner: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -72,7 +64,7 @@ export const SportsProviderInner: React.FC<{ children: React.ReactNode }> = ({ c
   const pathname = usePathname();
 
   const urlSport = parseSport(searchParams.get('sport'));
-  const urlGender = parseGender(searchParams.get('gender') || searchParams.get('category'));
+  const urlGender = parseCategory(searchParams.get('gender') || searchParams.get('category'));
   const storedSport = useSyncExternalStore(subscribeToStorage, getStoredSport, getServerSnapshot);
   const storedGender = useSyncExternalStore(subscribeToStorage, getStoredGender, getServerSnapshot);
 

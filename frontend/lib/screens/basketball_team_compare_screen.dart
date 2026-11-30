@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/basketball_national_team.dart';
 import '../services/api_service.dart';
+import '../widgets/category_toggle_bar.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/ranking_graph.dart';
 
@@ -19,6 +20,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     with TickerProviderStateMixin {
   BasketballNationalTeam? _teamA;
   BasketballNationalTeam? _teamB;
+  String _selectedCategory = 'men';
 
   bool _searchingA = false;
   bool _searchingB = false;
@@ -47,6 +49,8 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _teamA = widget.teamA;
     if (_teamA != null) {
       _ctrlA.text = _teamA!.name;
+      _selectedCategory =
+          _teamA!.category.toLowerCase() == 'women' ? 'women' : 'men';
     }
 
     _fadeCtrl = AnimationController(
@@ -62,6 +66,27 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  void _setCategory(String nextCategory) {
+    if (_selectedCategory == nextCategory) return;
+    _debounceA?.cancel();
+    _debounceB?.cancel();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selectedCategory = nextCategory;
+      _teamA = null;
+      _teamB = null;
+      _ctrlA.clear();
+      _ctrlB.clear();
+      _resultsA = [];
+      _resultsB = [];
+      _noResultsA = false;
+      _noResultsB = false;
+      _searchingA = false;
+      _searchingB = false;
+      _showComparison = false;
+    });
   }
 
   void _onSearchA(String q) {
@@ -99,6 +124,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
   }
 
   Future<void> _doSearch(String q, bool isA) async {
+    final requestedCategory = _selectedCategory;
     setState(() {
       if (isA) {
         _searchingA = true;
@@ -107,7 +133,12 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       }
     });
     try {
-      final res = await ApiService().searchBasketballTeams(q, size: 5);
+      final res = await ApiService().searchBasketballTeams(
+        q,
+        size: 5,
+        category: requestedCategory,
+      );
+      if (!mounted || requestedCategory != _selectedCategory) return;
       setState(() {
         if (isA) {
           _resultsA = res.items.where((c) => c.id != _teamB?.id).toList();
@@ -120,17 +151,20 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     } catch (e) {
       // Handle error
     } finally {
-      setState(() {
-        if (isA) {
-          _searchingA = false;
-        } else {
-          _searchingB = false;
-        }
-      });
+      if (mounted) {
+        setState(() {
+          if (isA) {
+            _searchingA = false;
+          } else {
+            _searchingB = false;
+          }
+        });
+      }
     }
   }
 
   void _selectA(BasketballNationalTeam c) async {
+    if (c.category.toLowerCase() != _selectedCategory) return;
     setState(() {
       _teamA = c;
       _resultsA = [];
@@ -141,7 +175,9 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     FocusScope.of(context).unfocus();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
-      if (mounted) {
+      if (mounted &&
+          _teamA?.id == c.id &&
+          detail.category.toLowerCase() == _selectedCategory) {
         setState(() {
           _teamA = detail;
         });
@@ -150,6 +186,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
   }
 
   void _selectB(BasketballNationalTeam c) async {
+    if (c.category.toLowerCase() != _selectedCategory) return;
     setState(() {
       _teamB = c;
       _resultsB = [];
@@ -160,7 +197,9 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     FocusScope.of(context).unfocus();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
-      if (mounted) {
+      if (mounted &&
+          _teamB?.id == c.id &&
+          detail.category.toLowerCase() == _selectedCategory) {
         setState(() {
           _teamB = detail;
         });
@@ -238,6 +277,13 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       padding: const EdgeInsets.all(20),
       child: Column(
         children: [
+          CategoryToggleBar(
+            selectedValue: _selectedCategory,
+            options: CategoryToggleBar.menWomenOptions,
+            accentColor: const Color(0xFFE65100),
+            onChanged: _setCategory,
+          ),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(

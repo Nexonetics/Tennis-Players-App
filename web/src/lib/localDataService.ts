@@ -213,6 +213,69 @@ export function toUnifiedAthlete(
   };
 }
 
+const TEAM_NAME_ALIASES: Record<string, string> = {
+  china: 'china pr',
+  'united states': 'usa',
+  'north korea': 'korea dpr',
+  'dpr korea': 'korea dpr',
+  'south korea': 'korea republic',
+  'hong kong': 'hong kong, china',
+  brunei: 'brunei darussalam',
+  'st. kitts and nevis': 'st kitts and nevis',
+  'st. lucia': 'st lucia',
+  'st. vincent / grenadines': 'st vincent and the grenadines',
+};
+
+const TEAM_SEARCH_SYNONYMS: Record<string, string[]> = Object.entries(TEAM_NAME_ALIASES).reduce(
+  (acc, [alias, canonical]) => {
+    acc[canonical] = [...(acc[canonical] || []), alias];
+    return acc;
+  },
+  {} as Record<string, string[]>
+);
+
+function canonicalTeamKey(name: string): string {
+  const lower = name.toLowerCase().trim();
+  return TEAM_NAME_ALIASES[lower] ?? lower;
+}
+
+function recordTimestamp(ath: UnifiedAthlete): number {
+  const raw = ath.extraInfo?.last_updated;
+  if (typeof raw !== 'string' || !raw) return 0;
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function pickPreferredRecord(existing: UnifiedAthlete, candidate: UnifiedAthlete): UnifiedAthlete {
+  const existingTime = recordTimestamp(existing);
+  const candidateTime = recordTimestamp(candidate);
+  if (candidateTime !== existingTime) {
+    return candidateTime > existingTime ? candidate : existing;
+  }
+  return candidate.ranking < existing.ranking ? candidate : existing;
+}
+
+function matchesSearchQuery(athlete: UnifiedAthlete, rawQ: string, tokens: string[]): boolean {
+  const nameLower = athlete.name.toLowerCase();
+  const countryLower = athlete.country.toLowerCase();
+  const countryCodeLower = athlete.countryCode.toLowerCase();
+  const rankStr = String(athlete.ranking);
+  const synonyms =
+    athlete.sport === 'Football' || athlete.sport === 'Basketball'
+      ? TEAM_SEARCH_SYNONYMS[canonicalTeamKey(athlete.name)] || []
+      : [];
+
+  const matchesField = (q: string) =>
+    nameLower.includes(q) ||
+    countryLower.includes(q) ||
+    countryCodeLower.includes(q) ||
+    rankStr === q ||
+    synonyms.some((alias) => alias.includes(q));
+
+  if (matchesField(rawQ)) return true;
+  return tokens.every(matchesField);
+}
+
 export async function getAthletesBySport(
   sport: 'Tennis' | 'Table Tennis' | 'Football' | 'Basketball',
   genderFilter?: string
@@ -244,10 +307,14 @@ export async function getAthletesBySport(
       }
     });
 
+    const isTeam = sport === 'Football' || sport === 'Basketball';
+    const droppedIdAliases: Array<[string, UnifiedAthlete]> = [];
+
     const cleanGroup = (group: UnifiedAthlete[]): UnifiedAthlete[] => {
       const uniqueList: UnifiedAthlete[] = [];
       const seenIds = new Set<string>();
       const seenImages = new Set<string>();
+      const teamByAlias = new Map<string, number>();
 
       for (const ath of group) {
         const img = ath.imageUrl;
@@ -260,15 +327,51 @@ export async function getAthletesBySport(
           isDup = true;
         }
 
-        if (!isDup) {
-          if (ath.id) seenIds.add(ath.id);
-          if (img && !isGeneric) seenImages.add(img);
-          uniqueList.push(ath);
+        if (isDup) continue;
+
+        // Deduplicate known national-team alias duplicates (e.g. "China" vs "China PR" in FIFA Women)
+        if (isTeam) {
+          const aliasKey = canonicalTeamKey(ath.name);
+          const existingIdx = teamByAlias.get(aliasKey);
+          if (existingIdx !== undefined) {
+            const existing = uniqueList[existingIdx];
+            const preferred = pickPreferredRecord(existing, ath);
+            const dropped = preferred === existing ? ath : existing;
+            if (preferred !== existing) {
+              uniqueList[existingIdx] = preferred;
+            }
+            if (dropped.id) droppedIdAliases.push([dropped.id, preferred]);
+            if (ath.id) seenIds.add(ath.id);
+            if (img && !isGeneric) seenImages.add(img);
+            continue;
+          }
+          teamByAlias.set(aliasKey, uniqueList.length);
         }
+
+        if (ath.id) seenIds.add(ath.id);
+        if (img && !isGeneric) seenImages.add(img);
+        uniqueList.push(ath);
       }
 
       const ranked = uniqueList.filter((a) => a.ranking < 9999);
-      const unranked = uniqueList.filter((a) => a.ranking >= 9999);
+      const rankedByNameCountry = new Map<string, UnifiedAthlete>();
+      for (const a of ranked) {
+        const key = `${a.name.trim().toLowerCase()}|${a.country.trim().toLowerCase()}`;
+        if (!rankedByNameCountry.has(key)) rankedByNameCountry.set(key, a);
+      }
+
+      // Drop unranked (9999) duplicate records when a ranked entry with the exact same name & country exists
+      const unranked: UnifiedAthlete[] = [];
+      for (const a of uniqueList) {
+        if (a.ranking < 9999) continue;
+        const key = `${a.name.trim().toLowerCase()}|${a.country.trim().toLowerCase()}`;
+        const primary = rankedByNameCountry.get(key);
+        if (primary) {
+          if (a.id) droppedIdAliases.push([a.id, primary]);
+          continue;
+        }
+        unranked.push(a);
+      }
 
       ranked.sort((a, b) => a.ranking - b.ranking);
 
@@ -287,6 +390,11 @@ export async function getAthletesBySport(
     const deduplicated = [...cleanGroup(menAthletes), ...cleanGroup(womenAthletes)];
 
     athletesCache[sport] = deduplicated;
+
+    // Register aliased IDs from deduplicated records first so legacy links resolve cleanly
+    for (const [aliasId, canonical] of droppedIdAliases) {
+      athleteIdMap[`${sport}_${aliasId}`] = canonical;
+    }
 
     // Index into global ID map for O(1) detail lookup
     deduplicated.forEach((a) => {
@@ -347,31 +455,7 @@ export async function searchAthletes({
   if (isSearchQuery) {
     const rawQ = query!.toLowerCase().trim();
     const tokens = rawQ.split(/\s+/).filter(Boolean);
-    list = list.filter((a) => {
-      const nameLower = a.name.toLowerCase();
-      const countryLower = a.country.toLowerCase();
-      const countryCodeLower = a.countryCode.toLowerCase();
-      const rankStr = String(a.ranking);
-
-      // Direct exact/substring match
-      if (
-        nameLower.includes(rawQ) ||
-        countryLower.includes(rawQ) ||
-        countryCodeLower.includes(rawQ) ||
-        rankStr === rawQ
-      ) {
-        return true;
-      }
-
-      // Tokenized search: all query words must match name, country, code or rank
-      return tokens.every(
-        (token) =>
-          nameLower.includes(token) ||
-          countryLower.includes(token) ||
-          countryCodeLower.includes(token) ||
-          rankStr === token
-      );
-    });
+    list = list.filter((a) => matchesSearchQuery(a, rawQ, tokens));
   }
 
   if (country && country.trim() !== '' && country !== 'Country' && country !== 'All') {
@@ -426,30 +510,7 @@ export async function searchAllAthletes(
   const allAthletes = resultsBySport.flat();
 
   const tokens = rawQ.split(/\s+/).filter(Boolean);
-
-  const matched = allAthletes.filter((a) => {
-    const nameLower = a.name.toLowerCase();
-    const countryLower = a.country.toLowerCase();
-    const countryCodeLower = a.countryCode.toLowerCase();
-    const rankStr = String(a.ranking);
-
-    if (
-      nameLower.includes(rawQ) ||
-      countryLower.includes(rawQ) ||
-      countryCodeLower.includes(rawQ) ||
-      rankStr === rawQ
-    ) {
-      return true;
-    }
-
-    return tokens.every(
-      (token) =>
-        nameLower.includes(token) ||
-        countryLower.includes(token) ||
-        countryCodeLower.includes(token) ||
-        rankStr === token
-    );
-  });
+  const matched = allAthletes.filter((a) => matchesSearchQuery(a, rawQ, tokens));
 
   // Relevance ranking: exact/prefix name matches first, then rank
   matched.sort((a, b) => {

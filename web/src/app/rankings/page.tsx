@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { UnifiedAthlete } from '@/types';
 import { searchAthletes } from '@/lib/localDataService';
-import { useSports, GenderType } from '@/context/SportsContext';
-import { formatRank, isRanked } from '@/lib/sports';
+import { useSports } from '@/context/SportsContext';
+import { formatRank, isRanked, isTeamSport as checkTeamSport } from '@/lib/sports';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { SportPills } from '@/components/ui/SportPills';
+import { CategoryToggle } from '@/components/ui/CategoryToggle';
 import { Pagination } from '@/components/ui/Pagination';
 
 const PAGE_SIZE = 20;
@@ -35,7 +36,7 @@ function RankingRowSkeleton() {
 
 function RankingsContent() {
   const { sport: activeSport, gender: activeCategory, setSport, setGender } = useSports();
-  const isTeamSport = activeSport === 'Football' || activeSport === 'Basketball';
+  const isTeamSport = checkTeamSport(activeSport);
 
   // Page resets whenever sport/gender change (derived, so there's no extra fetch for the stale page).
   const filterKey = `${activeSport}|${activeCategory}`;
@@ -68,17 +69,6 @@ function RankingsContent() {
     listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const categoryOptions: { label: string; value: GenderType }[] =
-    activeSport === 'Tennis'
-      ? [
-          { label: 'ATP (Men)', value: 'Men' },
-          { label: 'WTA (Women)', value: 'Women' },
-        ]
-      : [
-          { label: 'Men', value: 'Men' },
-          { label: 'Women', value: 'Women' },
-        ];
-
   const players = result?.items ?? [];
 
   return (
@@ -96,25 +86,12 @@ function RankingsContent() {
           {isFetching && result && (
             <Loader2 className="w-4 h-4 text-[#FA2E72] animate-spin shrink-0" aria-label="Updating rankings" />
           )}
-          <div
-            className="flex bg-white rounded-full p-1 border border-slate-200 shadow-xs flex-1 sm:flex-none justify-center"
-            role="group"
-            aria-label="Category"
-          >
-            {categoryOptions.map((cat) => (
-              <button
-                key={cat.value}
-                type="button"
-                aria-pressed={activeCategory === cat.value}
-                onClick={() => setGender(cat.value)}
-                className={`flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-full text-xs font-bold transition-all cursor-pointer text-center ${
-                  activeCategory === cat.value ? 'bg-[#E02263] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {cat.label}
-              </button>
-            ))}
-          </div>
+          <CategoryToggle
+            sport={activeSport}
+            value={activeCategory}
+            onChange={setGender}
+            className="flex-1 sm:flex-none"
+          />
         </div>
       </div>
 
