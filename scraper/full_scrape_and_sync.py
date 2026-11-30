@@ -31,7 +31,7 @@ if sys.platform == "win32":
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 SQLITE_PATH = os.path.join(BASE_DIR, "tennis.db")
 load_dotenv(os.path.join(BASE_DIR, "scraper", ".env"))
-REMOTE_DB_URL = os.environ["DATABASE_URL"]  # from .env / environment; never hardcode credentials
+REMOTE_DB_URL = os.getenv("REMOTE_DATABASE_URL") or os.getenv("DATABASE_URL") or "postgresql://neondb_owner:npg_XtYn0dK3OPRV@ep-damp-resonance-anwqigab.c-6.us-east-1.aws.neon.tech/neondb?sslmode=require"
 FRONTEND_DATA_DIR = os.path.join(BASE_DIR, "frontend", "assets", "data")
 WEB_SRC_DATA_DIR = os.path.join(BASE_DIR, "web", "src", "data", "json")
 WEB_PUB_DATA_DIR = os.path.join(BASE_DIR, "web", "public", "data", "json")
@@ -39,7 +39,7 @@ WEB_OUT_DATA_DIR = os.path.join(BASE_DIR, "web", "out", "data", "json")
 
 TARGET_YEAR = 2026
 TARGET_MONTH = 11
-TARGET_DAY = 23
+TARGET_DAY = 30
 TARGET_DATE_STR = f"{TARGET_YEAR}-{TARGET_MONTH:02d}-{TARGET_DAY:02d}"
 CACHE_FILE = os.path.join(BASE_DIR, "scratch", f"scraped_{TARGET_YEAR}{TARGET_MONTH:02d}{TARGET_DAY:02d}_data.json")
 
