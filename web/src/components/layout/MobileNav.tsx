@@ -2,9 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import { Home, Trophy, Search, ArrowLeftRight, Menu } from 'lucide-react';
 import { useSports } from '@/context/SportsContext';
+import { useActiveRoutePath } from '@/hooks/useActiveRoutePath';
 import { isActivePath } from '@/lib/nav';
 
 interface MobileNavProps {
@@ -19,7 +19,7 @@ const navItems = [
 ];
 
 export const MobileNav: React.FC<MobileNavProps> = ({ onOpenDrawer }) => {
-  const pathname = usePathname();
+  const activePath = useActiveRoutePath();
   const { getNavHref } = useSports();
 
   return (
@@ -30,7 +30,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ onOpenDrawer }) => {
       <div className="flex items-stretch justify-around px-1">
         {navItems.map((item) => {
           const Icon = item.icon;
-          const isActive = isActivePath(pathname, item.href);
+          const isActive = isActivePath(activePath, item.href);
           const targetHref = getNavHref(item.href);
 
           return (

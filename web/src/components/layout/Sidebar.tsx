@@ -2,12 +2,12 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { Home, Trophy, Search, ArrowLeftRight, BadgeDollarSign } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { getAssetUrl } from '@/lib/getAssetUrl';
 import { isActivePath } from '@/lib/nav';
+import { useActiveRoutePath } from '@/hooks/useActiveRoutePath';
 import { useSports } from '@/context/SportsContext';
 
 interface NavItem {
@@ -30,7 +30,7 @@ const navItems: NavItem[] = [
  * sidebar with labels from lg up.
  */
 export const Sidebar: React.FC = () => {
-  const pathname = usePathname();
+  const activePath = useActiveRoutePath();
   const { getNavHref } = useSports();
 
   return (
@@ -44,7 +44,7 @@ export const Sidebar: React.FC = () => {
         <nav aria-label="Main navigation" className="flex flex-col gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = isActivePath(pathname, item.href);
+            const isActive = isActivePath(activePath, item.href);
 
             return (
               <Link

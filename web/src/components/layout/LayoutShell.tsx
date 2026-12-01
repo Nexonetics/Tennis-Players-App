@@ -5,6 +5,7 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { MobileDrawer } from '@/components/layout/MobileDrawer';
+import { RouteSync } from '@/components/layout/RouteSync';
 import { SportsProvider } from '@/context/SportsContext';
 
 export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -12,6 +13,7 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
 
   return (
     <SportsProvider>
+      <RouteSync />
       <div className="flex flex-col md:flex-row min-h-dvh md:h-screen bg-[#F8FAFC]">
         {/* Left Navigation Sidebar (Desktop view) */}
         <Sidebar />

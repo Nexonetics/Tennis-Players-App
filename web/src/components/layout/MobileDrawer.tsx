@@ -2,7 +2,6 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
@@ -10,6 +9,7 @@ import { sportCategories } from '@/data/dummyData';
 import { getAssetUrl } from '@/lib/getAssetUrl';
 import { useSports } from '@/context/SportsContext';
 import { useOverlay } from '@/hooks/useOverlay';
+import { useActiveRoutePath } from '@/hooks/useActiveRoutePath';
 import { isActivePath } from '@/lib/nav';
 
 interface MobileDrawerProps {
@@ -18,7 +18,7 @@ interface MobileDrawerProps {
 }
 
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) => {
-  const pathname = usePathname();
+  const activePath = useActiveRoutePath();
   const { getNavHref } = useSports();
 
   // Lock background scrolling and close on Escape while open
@@ -67,7 +67,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
             </span>
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isActive = isActivePath(pathname, item.href);
+              const isActive = isActivePath(activePath, item.href);
               const targetHref = getNavHref(item.href);
 
               return (

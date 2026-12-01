@@ -15,3 +15,12 @@ export function isActivePath(pathname: string | null | undefined, href: string):
   if (target === '/') return current === '/';
   return current === target || current.startsWith(`${target}/`);
 }
+
+/**
+ * Maps the root layout's active child segment (`useSelectedLayoutSegment()`) to
+ * a normalised route path so navigation state matches the rendered `<main>` page.
+ */
+export function getPathFromLayoutSegment(segment: string | null | undefined): string {
+  if (!segment || segment === '__PAGE__') return '/';
+  return normalizePath(segment.startsWith('/') ? segment : `/${segment}`);
+}

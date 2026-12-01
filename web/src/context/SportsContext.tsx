@@ -116,7 +116,7 @@ export const SportsProviderInner: React.FC<{ children: React.ReactNode }> = ({ c
       const params = new URLSearchParams();
       params.set('sport', sport);
       params.set('gender', gender);
-      return `${baseHref}?${params.toString()}`;
+      return `${normalizePath(baseHref)}/?${params.toString()}`;
     },
     [sport, gender]
   );
@@ -156,7 +156,7 @@ export const useSports = () => {
       setSportAndGender: () => {},
       getNavHref: (baseHref: string) => {
         if (baseHref === '/') return '/';
-        return `${baseHref}?sport=Tennis&gender=Men`;
+        return `${normalizePath(baseHref)}/?sport=Tennis&gender=Men`;
       },
     };
   }
