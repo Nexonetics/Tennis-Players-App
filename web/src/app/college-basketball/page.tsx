@@ -8,6 +8,8 @@ import { findRecordOddsMismatch, predictGame, type GamePrediction } from '@/lib/
 import { TeamLogo, describeLeans, formatOdds, formatSpread, teamName, type LeanItem } from '@/components/cbb/shared';
 import { PredictionPanel, AnalysisTable } from '@/components/cbb/PredictionPanel';
 import { TopLeans } from '@/components/cbb/TopLeans';
+import { useCbbLiveScores } from '@/hooks/useCbbLiveScores';
+import { scoreboardSlug, type CbbLiveScore } from '@/lib/cbbLiveScores';
 import type { CbbGame, CbbGameSide, CbbLeague, CbbTeam, CollegeBasketballData } from '@/types';
 
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
@@ -58,6 +60,27 @@ const recordPct = (p: number) => `${Math.round(p * 100)}%`;
 // Team | Spread | Best ML
 const TEAM_GRID =
   'grid grid-cols-[minmax(0,1fr)_3.5rem_4.5rem] sm:grid-cols-[minmax(0,1fr)_5rem_7rem] gap-2 sm:gap-4';
+// Team | Score | Spread | Best ML, once ESPN has a live or final score. Tighter on phones
+// so the team name keeps its room.
+const TEAM_GRID_SCORED =
+  'grid grid-cols-[minmax(0,1fr)_2.25rem_3rem_4rem] sm:grid-cols-[minmax(0,1fr)_4rem_5rem_7rem] gap-1.5 sm:gap-4';
+
+type ScoreTone = 'lead' | 'trail' | 'win' | 'lose' | 'even';
+
+const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
+  lead: 'text-[#FA2E72]',
+  trail: 'text-slate-900',
+  win: 'text-slate-900',
+  lose: 'text-slate-400',
+  even: 'text-slate-900',
+};
+
+function scoreTone(live: CbbLiveScore, side: 'home' | 'away'): ScoreTone {
+  if (live.state === 'final') return live.winner === null ? 'even' : live.winner === side ? 'win' : 'lose';
+  const mine = live[side] ?? 0;
+  const theirs = live[other(side)] ?? 0;
+  return mine > theirs ? 'lead' : mine < theirs ? 'trail' : 'even';
+}
 
 function TeamRow({
   side,
@@ -65,6 +88,7 @@ function TeamRow({
   spread,
   moneyline,
   mismatch = false,
+  live,
 }: {
   side: CbbGameSide;
   venue: 'home' | 'away';
@@ -72,17 +96,27 @@ function TeamRow({
   moneyline: { price: number; book: string } | null;
   /** Records and moneyline disagree: better record is the underdog, worse record the favourite. */
   mismatch?: boolean;
+  /** Live or final score from ESPN; adds the Score column. */
+  live?: CbbLiveScore;
 }) {
   const name = side.short_name || side.name;
+  const score = live ? live[venue] : null;
   return (
-    <div className={`${TEAM_GRID} items-center py-2.5 ${mismatch ? '-mx-2 px-2 rounded-xl bg-red-50' : ''}`}>
+    <div
+      className={`${live ? TEAM_GRID_SCORED : TEAM_GRID} items-center py-2.5 ${
+        mismatch ? '-mx-2 px-2 rounded-xl bg-red-50' : ''
+      }`}
+    >
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <TeamLogo src={side.logo} name={name} />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-bold text-slate-900 text-sm sm:text-base truncate">{name}</span>
             {side.record && (
-              <span className="text-xs sm:text-sm font-bold text-slate-500 shrink-0">({side.record})</span>
+              // With a score column, phones show the record on the second line instead.
+              <span className={`text-xs sm:text-sm font-bold text-slate-500 shrink-0 ${live ? 'hidden sm:inline' : ''}`}>
+                ({side.record})
+              </span>
             )}
             {mismatch && (
               <span className="shrink-0 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-red-600 text-white">
@@ -93,6 +127,7 @@ function TeamRow({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 font-medium">
             {side.team_id ? (
               <>
+                {live && side.record && <span className="sm:hidden font-bold text-slate-600">{side.record}</span>}
                 <span>
                   {venue === 'home' ? 'Home' : 'Away'} {side.venue_record ?? '—'}
                 </span>
@@ -105,6 +140,20 @@ function TeamRow({
           </div>
         </div>
       </div>
+
+      {live && (
+        <div className="text-center">
+          {/* Keyed by score so the flash replays on every change. */}
+          <span
+            key={score ?? 'none'}
+            className={`inline-block px-1 rounded-md text-base sm:text-xl font-extrabold tabular-nums ${
+              SCORE_TONE_CLASS[scoreTone(live, venue)]
+            } ${live.changed ? 'animate-score-flash' : ''}`}
+          >
+            {score ?? '–'}
+          </span>
+        </div>
+      )}
 
       <div className="text-center">
         <div className="font-extrabold text-slate-900 text-sm sm:text-base tabular-nums">{formatSpread(spread)}</div>
@@ -185,19 +234,51 @@ function BooksTable({ game }: { game: CbbGame }) {
   );
 }
 
+/** Game status from ESPN: live clock, final, or postponed. The odds stay the pre-game snapshot. */
+function LiveStatus({ live }: { live: CbbLiveScore }) {
+  const badgeClass = 'flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full whitespace-nowrap';
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {live.state === 'live' ? (
+        <>
+          <span className={`${badgeClass} bg-[#FA2E72] text-white`}>
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
+            </span>
+            Live
+          </span>
+          {live.status && <span className="text-[11px] font-bold text-[#FA2E72] whitespace-nowrap">{live.status}</span>}
+        </>
+      ) : (
+        <span className={`${badgeClass} ${live.state === 'final' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>
+          {live.status || (live.state === 'final' ? 'Final' : 'Not played')}
+        </span>
+      )}
+      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 whitespace-nowrap">Pre-game lines</span>
+    </span>
+  );
+}
+
 function GameCard({
   game,
   prediction,
   started,
+  live,
 }: {
   game: CbbGame;
   prediction: GamePrediction | null;
   started: boolean;
+  /** ESPN score once the game has tipped off. */
+  live?: CbbLiveScore;
 }) {
   const mismatch = findRecordOddsMismatch(game);
   const [showPrediction, setShowPrediction] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showBooks, setShowBooks] = useState(false);
+  // Postponed / cancelled games have a status but no score worth a column.
+  const scored = live && live.state !== 'off' ? live : undefined;
+  const isLive = live?.state === 'live';
 
   const toggleClass =
     '-ml-1 flex items-center gap-1 py-1.5 px-1 rounded-lg text-xs font-bold text-[#FA2E72] hover:text-[#E02263] active:bg-pink-50 cursor-pointer';
@@ -205,7 +286,11 @@ function GameCard({
   return (
     <article
       id={`game-${game.id}`}
-      className="scroll-mt-20 md:scroll-mt-4 bg-white border border-slate-100 rounded-3xl p-4 sm:p-5 shadow-xs"
+      className={`scroll-mt-20 md:scroll-mt-4 rounded-3xl p-4 sm:p-5 ${
+        isLive
+          ? 'border-2 border-[#FA2E72]/60 bg-gradient-to-b from-[#FDF2F4] via-white to-white shadow-[0_12px_32px_-16px_rgba(250,46,114,0.55)]'
+          : 'bg-white border border-slate-100 shadow-xs'
+      }`}
     >
       <div className="flex items-start sm:items-center justify-between gap-3 mb-1">
         <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 text-xs font-semibold text-slate-500">
@@ -213,10 +298,14 @@ function GameCard({
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {formatTipoff(game.commence_time)}
           </span>
-          {started && (
-            <span className="w-fit text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 whitespace-nowrap">
-              Started · pre-game lines
-            </span>
+          {live ? (
+            <LiveStatus live={live} />
+          ) : (
+            started && (
+              <span className="w-fit text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 whitespace-nowrap">
+                Started · pre-game lines
+              </span>
+            )
           )}
         </div>
         {game.consensus_total !== null && (
@@ -228,8 +317,9 @@ function GameCard({
 
       <div className="mt-2">
         <div className="min-w-0">
-          <div className={`${TEAM_GRID} text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
+          <div className={`${scored ? TEAM_GRID_SCORED : TEAM_GRID} text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
             <span>Team</span>
+            {scored && <span className="text-center">Score</span>}
             <span className="text-center">Spread</span>
             <span className="text-center">Best ML</span>
           </div>
@@ -242,6 +332,7 @@ function GameCard({
                 spread={game.consensus_spread?.[side]}
                 moneyline={game.best_moneyline[side]}
                 mismatch={mismatch !== null}
+                live={scored}
               />
             ))}
           </div>
@@ -321,7 +412,7 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
         {stale
           ? 'Lines have probably moved since, so check the current price with the sportsbook before betting. '
           : ''}
-        Odds refresh once a day, around 9–10am ET.
+        Odds refresh once a day, around 4pm IST (early morning ET).
       </p>
     </div>
   );
@@ -342,6 +433,7 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
   const [sort, setSort] = useState<GameSort>('time');
 
   const teamsById = useMemo(() => new Map(league.teams.map((t) => [t.id, t])), [league]);
+  const liveScores = useCbbLiveScores(league.games, scoreboardSlug(league.odds_sport_key));
 
   const analysed = useMemo<AnalysedGame[]>(() => {
     const cutoff = now - HIDE_GAMES_STARTED_HOURS_AGO * 3600 * 1000;
@@ -380,14 +472,18 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
     upsets: analysed.filter((a) => a.prediction?.recordsDisagree).length,
   };
   const strongestLean = (a: AnalysedGame) => Math.max(-1, ...a.leans.map((l) => l.strength));
+  const isLive = (a: AnalysedGame) => (liveScores.get(a.game.id)?.state === 'live' ? 1 : 0);
   const visible = analysed
     .filter((a) => (filter === 'leans' ? a.leans.length > 0 : filter === 'upsets' ? a.prediction?.recordsDisagree : true))
-    .sort((a, b) =>
-      sort === 'confidence'
-        ? (b.prediction?.pickProb ?? 0) - (a.prediction?.pickProb ?? 0)
-        : sort === 'edge'
-          ? strongestLean(b) - strongestLean(a)
-          : a.game.commence_time.localeCompare(b.game.commence_time)
+    .sort(
+      (a, b) =>
+        // Games in progress are pinned to the top, whatever the sort.
+        isLive(b) - isLive(a) ||
+        (sort === 'confidence'
+          ? (b.prediction?.pickProb ?? 0) - (a.prediction?.pickProb ?? 0)
+          : sort === 'edge'
+            ? strongestLean(b) - strongestLean(a)
+            : a.game.commence_time.localeCompare(b.game.commence_time))
     );
 
   const filterLabels: Record<GameFilter, string> = { all: 'All games', leans: 'With a lean', upsets: 'Upset watch' };
@@ -441,7 +537,13 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
       ) : (
         <div className="flex flex-col gap-3">
           {visible.map((a) => (
-            <GameCard key={a.game.id} game={a.game} prediction={a.prediction} started={a.started} />
+            <GameCard
+              key={a.game.id}
+              game={a.game}
+              prediction={a.prediction}
+              started={a.started}
+              live={liveScores.get(a.game.id)}
+            />
           ))}
         </div>
       )}

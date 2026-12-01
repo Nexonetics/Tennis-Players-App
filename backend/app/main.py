@@ -146,8 +146,21 @@ def read_root():
     return {"message": "Welcome to the Tennis Player Search API"}
 
 
-# AWS Lambda entry point (backend/deploy_lambda.sh deploys it as app.main.handler).
-handler = Mangum(app, lifespan="off")
+_http_handler = Mangum(app, lifespan="off")
+
+
+def handler(event, context):
+    """AWS Lambda entry point (backend/deploy_lambda.sh deploys it as app.main.handler).
+
+    Requests through the function URL go to FastAPI. EventBridge Scheduler invokes the
+    function directly with {"task": ...} (see app/scheduled.py); a function URL request
+    can't produce a top-level "task" key, so the public URL can't trigger these jobs.
+    """
+    if isinstance(event, dict) and "task" in event:
+        from app import scheduled
+
+        return scheduled.run(event["task"])
+    return _http_handler(event, context)
 
 if __name__ == "__main__":
     import uvicorn

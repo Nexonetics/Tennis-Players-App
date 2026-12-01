@@ -11,7 +11,10 @@ Writes web/src/data/json/college_basketball.json, which the Next.js site reads.
 Caching: the JSON file is the cache. The site only ever reads that file, and
 this script pulls odds at most once per --max-age-hours (default 20), so it is
 safe to run as often as you like; extra runs exit without spending credits.
-.github/workflows/college_basketball_odds.yml runs it once a day.
+The backend runs it once a day at 4pm IST (Amazon EventBridge Scheduler, see
+backend/schedule_odds_refresh.sh) and stores the result in the database;
+.github/workflows/college_basketball_odds.yml (manual) runs this script to update the
+snapshot bundled with the site.
 
 Credit cost (The Odds API free plan = 500 credits/month):
   each league with games costs  len(markets) x len(regions)  credits per pull.
@@ -418,6 +421,27 @@ def last_odds_pull(previous: dict) -> str | None:
     return max(stamps) if stamps else None
 
 
+# Must cover the College Odds page's window for started games (HIDE_GAMES_STARTED_HOURS_AGO,
+# 4h, in web/src/app/college-basketball/page.tsx), where they show pre-game lines and the live score.
+KEEP_STARTED_GAMES_HOURS = 6
+
+
+def keep_started_games(new_games: list[dict], previous_games: list[dict]) -> list[dict]:
+    """Keep games that tipped off in the last few hours exactly as the previous pull had them.
+
+    The Odds API stops listing a game once it finishes and quotes in-play lines while it is
+    on, so a pull made in the evening would otherwise drop the games the page is showing
+    scores for, or swap their pre-game lines for live ones.
+    """
+    started = {}
+    for g in previous_games:
+        age = hours_since(g.get("commence_time"))
+        if age is not None and 0 <= age <= KEEP_STARTED_GAMES_HOURS:
+            started[g["id"]] = g
+    new_ids = {g["id"] for g in new_games}
+    return [started.get(g["id"], g) for g in new_games] + [g for gid, g in started.items() if gid not in new_ids]
+
+
 def build_payload(
     previous: dict,
     client: OddsClient | None,
@@ -469,13 +493,19 @@ def build_payload(
                 league["games"].append(g)
         elif cfg["odds_key"] not in active:
             log.info("%s: no active odds on The Odds API right now, skipped (0 credits)", cfg["title"])
-            league["odds_status"] = "inactive"
+            # Games already under way still have their pre-game lines; the league is only
+            # inactive once none are left.
+            league["games"] = sorted(
+                keep_started_games([], prev_league.get("games", [])), key=lambda g: g["commence_time"]
+            )
+            league["odds_status"] = "ok" if league["games"] else "inactive"
             league["odds_updated_at"] = now
         else:
             events = client.odds(cfg["odds_key"], regions, markets)
-            league["games"] = sorted(
-                (summarize_event(ev, matcher) for ev in events), key=lambda g: g["commence_time"]
+            games = keep_started_games(
+                [summarize_event(ev, matcher) for ev in events], prev_league.get("games", [])
             )
+            league["games"] = sorted(games, key=lambda g: g["commence_time"])
             league["odds_status"] = "ok"
             league["odds_updated_at"] = now
             log.info("%s: %d games with odds", cfg["title"], len(league["games"]))

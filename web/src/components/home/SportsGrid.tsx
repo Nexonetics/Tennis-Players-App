@@ -58,7 +58,8 @@ const SportIcon: React.FC<{ name: string; className?: string }> = ({ name, class
 export const SportsGrid: React.FC = () => {
   const { gender, setSport } = useSports();
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+    // 2x2 at xl, where the home page's live scores column narrows this grid; 4 across again at 2xl.
+    <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4 gap-3 sm:gap-4">
       {sportCategories.map((sport) => (
         <Link
           key={sport.id}

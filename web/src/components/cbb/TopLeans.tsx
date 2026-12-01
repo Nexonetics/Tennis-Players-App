@@ -52,7 +52,7 @@ export function TopLeans({
         <p className="flex items-center gap-2 text-sm text-slate-500">
           <Scale className="w-4 h-4 shrink-0" aria-hidden="true" />
           {upcomingCount === 0
-            ? 'Every game in this odds snapshot has tipped off. New leans arrive with the next daily odds pull (around 9–10am ET).'
+            ? 'Every game in this odds snapshot has tipped off. New leans arrive with the next daily odds pull (around 4pm IST, early morning ET).'
             : 'No strong leans in the current lines: the sportsbooks’ prices look fair for every upcoming game.'}
         </p>
       ) : (

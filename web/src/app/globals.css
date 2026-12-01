@@ -15,6 +15,7 @@
   --animate-slide-in-left: slide-in-left 0.28s cubic-bezier(0.32, 0.72, 0, 1) both;
   --animate-slide-up: slide-up 0.3s cubic-bezier(0.32, 0.72, 0, 1) both;
   --animate-pop-in: pop-in 0.16s ease-out both;
+  --animate-score-flash: score-flash 1.6s ease-out;
 
   @keyframes fade-in {
     from { opacity: 0; }
@@ -31,6 +32,12 @@
   @keyframes pop-in {
     from { transform: translateY(-4px) scale(0.98); opacity: 0; }
     to { transform: translateY(0) scale(1); opacity: 1; }
+  }
+  /* A live score just changed: pulse a brand-pink ring around the card. */
+  @keyframes score-flash {
+    0% { box-shadow: 0 0 0 0 rgb(250 46 114 / 0.55); }
+    35% { box-shadow: 0 0 0 4px rgb(250 46 114 / 0.25); }
+    100% { box-shadow: 0 0 0 0 rgb(250 46 114 / 0); }
   }
 }
 
