@@ -13,5 +13,6 @@ bcrypt
 email-validator
 python-multipart
 mangum
+user-agents
 
 

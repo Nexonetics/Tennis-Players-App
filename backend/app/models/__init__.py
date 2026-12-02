@@ -5,6 +5,7 @@ from app.models.football_national_team import FootballNationalTeam, FootballHist
 from app.models.basketball_national_team import BasketballNationalTeam, BasketballHistoricalTeam, BasketballHistoricalRanking
 from app.models.basketball_club import BasketballClub
 from app.models.college_basketball import CollegeBasketballSnapshot
+from app.models.analytics import AnalyticsSession, AnalyticsEvent
 
 __all__ = [
     "Base",
@@ -22,6 +23,8 @@ __all__ = [
     "BasketballHistoricalRanking",
     "BasketballClub",
     "CollegeBasketballSnapshot",
+    "AnalyticsSession",
+    "AnalyticsEvent",
 ]
 
 

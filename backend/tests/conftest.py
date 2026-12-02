@@ -1,4 +1,10 @@
 import os
+
+# Importing app.main would otherwise create tables in whatever database backend/.env
+# points at (possibly production). Tests use their own SQLite file below.
+os.environ["AUTO_CREATE_TABLES"] = "0"
+os.environ["GEOIP_ENABLED"] = "0"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,8 +12,7 @@ from sqlalchemy.orm import sessionmaker
 
 import app.models
 from app.main import app as fastapi_app
-from app.api.deps import get_db
-from app.db.session import Base
+from app.db.session import Base, get_db
 
 TEST_DB_FILE = "./test_temp_all.db"
 SQLALCHEMY_DATABASE_URL = f"sqlite:///{TEST_DB_FILE}"

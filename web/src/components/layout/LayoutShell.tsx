@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSelectedLayoutSegment } from 'next/navigation';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { MobileNav } from '@/components/layout/MobileNav';
@@ -10,6 +11,17 @@ import { SportsProvider } from '@/context/SportsContext';
 
 export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const segment = useSelectedLayoutSegment();
+
+  // The admin dashboard is full-screen, without the public site's navigation.
+  if (segment === 'admin') {
+    return (
+      <>
+        <RouteSync />
+        {children}
+      </>
+    );
+  }
 
   return (
     <SportsProvider>

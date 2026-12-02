@@ -7,4 +7,5 @@ python-dotenv
 httpx
 psycopg2-binary
 mangum
+user-agents  # parses browser / OS / device for website analytics
 requests  # used by scraper/college_basketball_odds.py, bundled for the odds refresh endpoint
