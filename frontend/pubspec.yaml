@@ -36,3 +36,4 @@ flutter:
     - assets/data/basketball_national_teams.json
     - assets/data/basketball_team_histories.json
     - assets/data/basketball_clubs.json
+    - assets/data/college_basketball.json

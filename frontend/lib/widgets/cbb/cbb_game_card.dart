@@ -1,0 +1,809 @@
+/// Game card displaying tip-off / live score status, consensus spread, best
+/// moneyline, record-vs-odds mismatch banner, and expandable prediction,
+/// analysis, and sportsbook comparison panels.
+///
+/// Mirrors `GameCard` in `web/src/app/college-basketball/page.tsx`.
+library;
+
+import 'package:flutter/material.dart';
+import '../../domain/cbb_model.dart';
+import '../../models/college_basketball.dart';
+import '../../services/cbb_live_scores_service.dart';
+import 'cbb_books_table.dart';
+import 'cbb_prediction_panel.dart';
+import 'cbb_shared_widgets.dart';
+
+class CbbGameCard extends StatefulWidget {
+  final CbbGame game;
+  final CbbGamePrediction? prediction;
+  final bool started;
+  final CbbLiveScore? live;
+  final bool highlighted;
+
+  const CbbGameCard({
+    super.key,
+    required this.game,
+    required this.prediction,
+    required this.started,
+    this.live,
+    this.highlighted = false,
+  });
+
+  @override
+  State<CbbGameCard> createState() => _CbbGameCardState();
+}
+
+class _CbbGameCardState extends State<CbbGameCard> {
+  bool _showPrediction = false;
+  bool _showAnalysis = false;
+  bool _showBooks = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final game = widget.game;
+    final prediction = widget.prediction;
+    final live = widget.live;
+    final mismatch = findRecordOddsMismatch(game);
+    final scored =
+        live != null && live.state != CbbLiveState.off ? live : null;
+    final isLive = live?.state == CbbLiveState.live;
+
+    return CbbCard(
+      isLive: isLive,
+      borderColor: widget.highlighted ? CbbColors.pink : null,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header row: tipoff time + status + O/U pill
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.access_time_rounded,
+                          size: 14,
+                          color: CbbColors.slate500,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            formatTipoff(game.commenceTime),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: CbbColors.slate500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (live != null)
+                      _LiveStatusBadge(live: live)
+                    else if (widget.started)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: CbbColors.amber50,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'STARTED · PRE-GAME LINES',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.4,
+                            color: CbbColors.amber700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (game.consensusTotal != null) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: CbbColors.slate50,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: CbbColors.slate200),
+                  ),
+                  child: Text(
+                    'O/U ${formatNumberCompact(game.consensusTotal!)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: CbbColors.slate700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Team grid
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 460;
+              final scoreW = compact ? 38.0 : 54.0;
+              final spreadW = compact ? 52.0 : 72.0;
+              final mlW = compact ? 68.0 : 98.0;
+
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'TEAM',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.6,
+                            color: CbbColors.slate400,
+                          ),
+                        ),
+                      ),
+                      if (scored != null)
+                        SizedBox(
+                          width: scoreW,
+                          child: const Text(
+                            'SCORE',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.6,
+                              color: CbbColors.slate400,
+                            ),
+                          ),
+                        ),
+                      SizedBox(
+                        width: spreadW,
+                        child: const Text(
+                          'SPREAD',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.6,
+                            color: CbbColors.slate400,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: mlW,
+                        child: const Text(
+                          'BEST ML',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.6,
+                            color: CbbColors.slate400,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  _TeamRow(
+                    side: game.away,
+                    venue: CbbSide.away,
+                    spread: game.consensusSpread?.away,
+                    moneyline: game.bestMoneyline.away,
+                    mismatch: mismatch != null,
+                    live: scored,
+                    compact: compact,
+                    scoreWidth: scoreW,
+                    spreadWidth: spreadW,
+                    mlWidth: mlW,
+                  ),
+                  const Divider(height: 1, color: CbbColors.slate100),
+                  _TeamRow(
+                    side: game.home,
+                    venue: CbbSide.home,
+                    spread: game.consensusSpread?.home,
+                    moneyline: game.bestMoneyline.home,
+                    mismatch: mismatch != null,
+                    live: scored,
+                    compact: compact,
+                    scoreWidth: scoreW,
+                    spreadWidth: spreadW,
+                    mlWidth: mlW,
+                  ),
+                ],
+              );
+            },
+          ),
+
+          // Mismatch warning
+          if (mismatch != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: CbbColors.red50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: CbbColors.red100),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 15,
+                      color: CbbColors.red700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _mismatchText(game, mismatch),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: CbbColors.red700,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Expandable section buttons
+          if (prediction != null || game.books.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                if (prediction != null)
+                  _ExpandToggleButton(
+                    label: _showPrediction ? 'Show less' : 'Show more',
+                    expanded: _showPrediction,
+                    onTap: () =>
+                        setState(() => _showPrediction = !_showPrediction),
+                  ),
+                if (prediction != null && prediction.factors.isNotEmpty)
+                  _ExpandToggleButton(
+                    label: _showAnalysis
+                        ? 'Hide win–loss analysis'
+                        : 'Show win–loss analysis',
+                    expanded: _showAnalysis,
+                    onTap: () => setState(() => _showAnalysis = !_showAnalysis),
+                  ),
+                if (game.books.isNotEmpty)
+                  _ExpandToggleButton(
+                    label:
+                        '${_showBooks ? 'Hide' : 'Compare'} ${game.books.length} sportsbooks',
+                    expanded: _showBooks,
+                    onTap: () => setState(() => _showBooks = !_showBooks),
+                  ),
+              ],
+            ),
+          ],
+
+          if (_showPrediction && prediction != null) ...[
+            const SizedBox(height: 10),
+            CbbPredictionPanel(
+              game: game,
+              prediction: prediction,
+              started: widget.started,
+            ),
+          ],
+          if (_showAnalysis && prediction != null) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: CbbColors.slate100),
+            const SizedBox(height: 12),
+            CbbAnalysisTable(game: game, prediction: prediction),
+          ],
+          if (_showBooks) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1, color: CbbColors.slate100),
+            const SizedBox(height: 12),
+            CbbBooksTable(game: game),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _mismatchText(CbbGame game, CbbRecordOddsMismatch m) {
+    final dog = cbbTeamName(game, m.side);
+    final favSide = otherSide(m.side);
+    final fav = cbbTeamName(game, favSide);
+    final dogPct = '${(m.winPctFor(m.side) * 100).round()}%';
+    final favPct = '${(m.winPctFor(favSide) * 100).round()}%';
+    return 'Mismatch: $dog has the better record ($dogPct) but is the underdog (${formatOdds(m.priceFor(m.side))}); $fav has the worse record ($favPct) but is the favourite (${formatOdds(m.priceFor(favSide))}).';
+  }
+}
+
+class _TeamRow extends StatelessWidget {
+  final CbbGameSide side;
+  final CbbSide venue;
+  final double? spread;
+  final CbbPriceQuote? moneyline;
+  final bool mismatch;
+  final CbbLiveScore? live;
+  final bool compact;
+  final double scoreWidth;
+  final double spreadWidth;
+  final double mlWidth;
+
+  const _TeamRow({
+    required this.side,
+    required this.venue,
+    required this.spread,
+    required this.moneyline,
+    required this.mismatch,
+    required this.live,
+    required this.compact,
+    required this.scoreWidth,
+    required this.spreadWidth,
+    required this.mlWidth,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = side.displayName;
+    final score = live?.scoreFor(venue);
+    final showCompactRecordOnSecondLine = compact && live != null;
+    final showMismatchInMetadata = compact && mismatch;
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        vertical: 10,
+        horizontal: mismatch ? 8 : 0,
+      ),
+      decoration: mismatch
+          ? BoxDecoration(
+              color: CbbColors.red50,
+              borderRadius: BorderRadius.circular(12),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                CbbTeamLogo(src: side.logo, name: name, size: 36),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: CbbColors.slate900,
+                              ),
+                            ),
+                          ),
+                          if (side.record != null &&
+                              !showCompactRecordOnSecondLine) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              '(${side.record})',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: CbbColors.slate500,
+                              ),
+                            ),
+                          ],
+                          if (mismatch && !showMismatchInMetadata) ...[
+                            const SizedBox(width: 6),
+                            const _MismatchBadge(),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      if (side.teamId != null)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 3,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (showMismatchInMetadata) const _MismatchBadge(),
+                            if (showCompactRecordOnSecondLine &&
+                                side.record != null)
+                              Text(
+                                side.record!,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: CbbColors.slate600,
+                                ),
+                              ),
+                            Text(
+                              '${venue == CbbSide.home ? 'Home' : 'Away'} ${side.venueRecord ?? '—'}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: CbbColors.slate500,
+                              ),
+                            ),
+                            if (!compact &&
+                                side.conference != null &&
+                                side.conference!.isNotEmpty)
+                              Text(
+                                '• ${side.conference}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: CbbColors.slate500,
+                                ),
+                              ),
+                            CbbStreakBadge(streak: side.streak),
+                          ],
+                        )
+                      else
+                        Text(
+                          'No record found for “${side.name}”',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: CbbColors.amber600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (live != null)
+            SizedBox(
+              width: scoreWidth,
+              child: Center(
+                child: _ScoreCell(
+                  score: score,
+                  color: _scoreColor(live!, venue),
+                  flash: live!.changed,
+                ),
+              ),
+            ),
+          SizedBox(
+            width: spreadWidth,
+            child: Text(
+              formatSpread(spread),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: CbbColors.slate900,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          SizedBox(
+            width: mlWidth,
+            child: Column(
+              children: [
+                Text(
+                  formatOdds(moneyline?.price),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: CbbColors.slate900,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (moneyline != null)
+                  Text(
+                    moneyline!.book,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: CbbColors.slate400,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _scoreColor(CbbLiveScore score, CbbSide side) {
+    if (score.state == CbbLiveState.finalState) {
+      if (score.winner == null) return CbbColors.slate900;
+      return score.winner == side ? CbbColors.slate900 : CbbColors.slate400;
+    }
+    final mine = score.scoreFor(side) ?? 0;
+    final theirs = score.scoreFor(otherSide(side)) ?? 0;
+    return mine > theirs ? CbbColors.pink : CbbColors.slate900;
+  }
+}
+
+class _ScoreCell extends StatelessWidget {
+  final int? score;
+  final Color color;
+  final bool flash;
+
+  const _ScoreCell({
+    required this.score,
+    required this.color,
+    required this.flash,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      score?.toString() ?? '–',
+      style: TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w800,
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+
+    if (!flash) return text;
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('flash-$score'),
+      tween: Tween(begin: 1.0, end: 0.0),
+      duration: const Duration(milliseconds: 1400),
+      builder: (context, t, child) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            boxShadow: [
+              BoxShadow(
+                color: CbbColors.pink.withValues(alpha: 0.45 * t),
+                blurRadius: 6 * t,
+                spreadRadius: 2 * t,
+              ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: text,
+    );
+  }
+}
+
+class _LiveStatusBadge extends StatefulWidget {
+  final CbbLiveScore live;
+
+  const _LiveStatusBadge({required this.live});
+
+  @override
+  State<_LiveStatusBadge> createState() => _LiveStatusBadgeState();
+}
+
+class _LiveStatusBadgeState extends State<_LiveStatusBadge>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveStatusBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.live.state != widget.live.state) {
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    if (widget.live.state == CbbLiveState.live) {
+      _pulse ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1200),
+      )..repeat(reverse: true);
+    } else {
+      _pulse?.dispose();
+      _pulse = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = widget.live;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (live.state == CbbLiveState.live) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: CbbColors.pink,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FadeTransition(
+                  opacity: _pulse ?? const AlwaysStoppedAnimation(1.0),
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                const Text(
+                  'LIVE',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.5,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (live.status.isNotEmpty)
+            Text(
+              live.status,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: CbbColors.pink,
+              ),
+            ),
+        ] else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: live.state == CbbLiveState.finalState
+                  ? CbbColors.slate900
+                  : CbbColors.slate100,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              (live.status.isNotEmpty
+                      ? live.status
+                      : (live.state == CbbLiveState.finalState
+                          ? 'Final'
+                          : 'Not played'))
+                  .toUpperCase(),
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+                color: live.state == CbbLiveState.finalState
+                    ? Colors.white
+                    : CbbColors.slate600,
+              ),
+            ),
+          ),
+        const Text(
+          'PRE-GAME LINES',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.4,
+            color: CbbColors.slate400,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExpandToggleButton extends StatelessWidget {
+  final String label;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  const _ExpandToggleButton({
+    required this.label,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: CbbColors.pink,
+              ),
+            ),
+            const SizedBox(width: 2),
+            AnimatedRotation(
+              turns: expanded ? 0.5 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              child: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: CbbColors.pink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MismatchBadge extends StatelessWidget {
+  const _MismatchBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: CbbColors.red600,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: const Text(
+        'MISMATCH',
+        style: TextStyle(
+          fontSize: 9,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+}

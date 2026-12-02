@@ -6,6 +6,7 @@ import 'providers/player_provider.dart';
 import 'providers/tt_player_provider.dart';
 import 'providers/football_national_team_provider.dart';
 import 'providers/basketball_national_team_provider.dart';
+import 'providers/college_basketball_provider.dart';
 import 'providers/sport_provider.dart';
 import 'screens/search_screen.dart';
 import 'screens/top_players_screen.dart';
@@ -15,6 +16,7 @@ import 'screens/football_team_search_screen.dart';
 import 'screens/football_top_teams_screen.dart';
 import 'screens/basketball_team_search_screen.dart';
 import 'screens/basketball_top_teams_screen.dart';
+import 'screens/college_odds_screen.dart';
 import 'screens/player_compare_screen.dart';
 import 'screens/tt_player_compare_screen.dart';
 import 'screens/football_team_compare_screen.dart';
@@ -29,6 +31,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => TtPlayerProvider()),
         ChangeNotifierProvider(create: (_) => FootballNationalTeamProvider()),
         ChangeNotifierProvider(create: (_) => BasketballNationalTeamProvider()),
+        ChangeNotifierProvider(create: (_) => CollegeBasketballProvider()),
         ChangeNotifierProvider(create: (_) => SportProvider()),
       ],
       child: const TennisApp(),
@@ -80,44 +83,62 @@ class MainNavigation extends StatefulWidget {
 }
 
 class _MainNavigationState extends State<MainNavigation> {
-  int _selectedIndex = 0; // 0: Rankings, 1: Search
+  static const Color _kCollegeOddsAccent = Color(0xFFE02263);
+  int _selectedIndex = 0; // 0: Rankings, 1: Search, 2: Compare, 3: College Odds
 
   @override
   Widget build(BuildContext context) {
     final sportProvider = Provider.of<SportProvider>(context);
     final currentSport = sportProvider.currentSport;
+    final isCollegeOdds = _selectedIndex == 3;
+    final activeAccent =
+        isCollegeOdds ? _kCollegeOddsAccent : currentSport.accentColor;
 
     final List<Widget> screens = [
       _getRankingsScreen(currentSport.type),
       _getSearchScreen(currentSport.type),
-      if (currentSport.type == SportType.tennis ||
-          currentSport.type == SportType.tableTennis ||
-          currentSport.type == SportType.football ||
-          currentSport.type == SportType.basketball)
-        _getCompareScreen(currentSport.type),
+      _getCompareScreen(currentSport.type),
+      CollegeOddsScreen(isActive: isCollegeOdds),
     ];
 
     final List<_NavDef> navItems = [
       const _NavDef(Icons.leaderboard_rounded, 'Rankings', Colors.indigo),
       const _NavDef(Icons.search_rounded, 'Search', Colors.indigo),
-      if (currentSport.type == SportType.tennis ||
-          currentSport.type == SportType.tableTennis ||
-          currentSport.type == SportType.football ||
-          currentSport.type == SportType.basketball)
-        const _NavDef(Icons.compare_arrows_rounded, 'Compare', Colors.indigo),
+      const _NavDef(Icons.compare_arrows_rounded, 'Compare', Colors.indigo),
+      const _NavDef(
+        Icons.paid_outlined,
+        'College Odds',
+        _kCollegeOddsAccent,
+      ),
     ];
 
-    // Safety check: if current sport changed and index is now out of bounds
+    // Safety check: if index is out of bounds
     final displayIndex = _selectedIndex >= screens.length ? 0 : _selectedIndex;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= _kCompactBreakpoint;
         return isWide
-            ? _wideLayout(context, screens, navItems, currentSport,
-                sportProvider, displayIndex)
-            : _compactLayout(context, screens, navItems, currentSport,
-                sportProvider, displayIndex);
+            ? _wideLayout(
+                context,
+                screens,
+                navItems,
+                currentSport,
+                sportProvider,
+                displayIndex,
+                activeAccent,
+                isCollegeOdds,
+              )
+            : _compactLayout(
+                context,
+                screens,
+                navItems,
+                currentSport,
+                sportProvider,
+                displayIndex,
+                activeAccent,
+                isCollegeOdds,
+              );
       },
     );
   }
@@ -127,7 +148,8 @@ class _MainNavigationState extends State<MainNavigation> {
     Provider.of<TtPlayerProvider>(context, listen: false).clearSearch();
     Provider.of<FootballNationalTeamProvider>(context, listen: false)
         .clearSearch();
-    Provider.of<BasketballNationalTeamProvider>(context, listen: false).clearSearch();
+    Provider.of<BasketballNationalTeamProvider>(context, listen: false)
+        .clearSearch();
   }
 
   Widget _getSearchScreen(SportType type) {
@@ -171,15 +193,24 @@ class _MainNavigationState extends State<MainNavigation> {
 
   // ── Wide layout (web / tablet) ─────────────────────────────────────────────
   Widget _wideLayout(
-      BuildContext context,
-      List<Widget> screens,
-      List<_NavDef> navItems,
-      Sport currentSport,
-      SportProvider sportProvider,
-      int displayIndex) {
+    BuildContext context,
+    List<Widget> screens,
+    List<_NavDef> navItems,
+    Sport currentSport,
+    SportProvider sportProvider,
+    int displayIndex,
+    Color activeAccent,
+    bool isCollegeOdds,
+  ) {
+    final sideSport = Sport(
+      type: currentSport.type,
+      name: currentSport.name,
+      icon: currentSport.icon,
+      accentColor: activeAccent,
+    );
     return LiquidBackground(
       child: Scaffold(
-        appBar: _buildAppBar(context, currentSport),
+        appBar: _buildAppBar(context, currentSport, isCollegeOdds),
         body: Row(
           children: [
             _SideRail(
@@ -191,19 +222,22 @@ class _MainNavigationState extends State<MainNavigation> {
                   setState(() => _selectedIndex = i);
                 }
               },
-              currentSport: currentSport,
+              currentSport: sideSport,
             ),
             const VerticalDivider(width: 1, thickness: 1),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: BoxConstraints(
+                    maxWidth: isCollegeOdds ? 1040 : 720,
+                  ),
                   child: Column(
                     children: [
-                      _SportCategoryBar(
-                        sportProvider: sportProvider,
-                        currentSport: currentSport,
-                      ),
+                      if (!isCollegeOdds)
+                        _SportCategoryBar(
+                          sportProvider: sportProvider,
+                          currentSport: currentSport,
+                        ),
                       Expanded(
                         child: IndexedStack(
                           index: displayIndex,
@@ -223,22 +257,26 @@ class _MainNavigationState extends State<MainNavigation> {
 
   // ── Compact layout (mobile) ────────────────────────────────────────────────
   Widget _compactLayout(
-      BuildContext context,
-      List<Widget> screens,
-      List<_NavDef> navItems,
-      Sport currentSport,
-      SportProvider sportProvider,
-      int displayIndex) {
+    BuildContext context,
+    List<Widget> screens,
+    List<_NavDef> navItems,
+    Sport currentSport,
+    SportProvider sportProvider,
+    int displayIndex,
+    Color activeAccent,
+    bool isCollegeOdds,
+  ) {
     return LiquidBackground(
       child: Scaffold(
         extendBody: true,
-        appBar: _buildAppBar(context, currentSport),
+        appBar: _buildAppBar(context, currentSport, isCollegeOdds),
         body: Column(
           children: [
-            _SportCategoryBar(
-              sportProvider: sportProvider,
-              currentSport: currentSport,
-            ),
+            if (!isCollegeOdds)
+              _SportCategoryBar(
+                sportProvider: sportProvider,
+                currentSport: currentSport,
+              ),
             Expanded(
               child: IndexedStack(
                 index: displayIndex,
@@ -248,13 +286,13 @@ class _MainNavigationState extends State<MainNavigation> {
           ],
         ),
         bottomNavigationBar: Padding(
-          padding: const EdgeInsets.only(left: 32, right: 32, bottom: 24),
+          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 24),
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(30),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.15),
+                  color: Colors.black.withValues(alpha: 0.15),
                   blurRadius: 20,
                   offset: const Offset(0, 10),
                 ),
@@ -266,29 +304,30 @@ class _MainNavigationState extends State<MainNavigation> {
                 filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.85),
+                    color: Colors.white.withValues(alpha: 0.85),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(
-                      color: Colors.white.withOpacity(0.5),
+                      color: Colors.white.withValues(alpha: 0.5),
                       width: 1.5,
                     ),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: List.generate(
                       navItems.length,
-                      (i) => _BottomNavItem(
-                        def: navItems[i],
-                        accentColor: currentSport.accentColor,
-                        isSelected: displayIndex == i,
-                        onTap: () {
-                          if (_selectedIndex != i) {
-                            _clearAllSearchProviders();
-                            setState(() => _selectedIndex = i);
-                          }
-                        },
+                      (i) => Expanded(
+                        child: _BottomNavItem(
+                          def: navItems[i],
+                          accentColor: activeAccent,
+                          isSelected: displayIndex == i,
+                          onTap: () {
+                            if (_selectedIndex != i) {
+                              _clearAllSearchProviders();
+                              setState(() => _selectedIndex = i);
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -301,19 +340,27 @@ class _MainNavigationState extends State<MainNavigation> {
     );
   }
 
-  PreferredSizeWidget _buildAppBar(BuildContext context, Sport currentSport) {
+  PreferredSizeWidget _buildAppBar(
+    BuildContext context,
+    Sport currentSport,
+    bool isCollegeOdds,
+  ) {
     return AppBar(
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(currentSport.icon, color: currentSport.accentColor, size: 24),
+          Icon(
+            isCollegeOdds ? Icons.paid_outlined : currentSport.icon,
+            color:
+                isCollegeOdds ? _kCollegeOddsAccent : currentSport.accentColor,
+            size: 24,
+          ),
           const SizedBox(width: 10),
-          Text(currentSport.name),
+          Text(isCollegeOdds ? 'College Odds' : currentSport.name),
         ],
       ),
     );
   }
-
 }
 
 // ── Sport Category Bar ───────────────────────────────────────────────────────
@@ -565,33 +612,46 @@ class _BottomNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? accentColor.withOpacity(0.1) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              def.icon,
-              color: isSelected ? accentColor : Colors.grey[600],
-              size: 22,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              def.label,
-              style: TextStyle(
-                fontSize: 10,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: def.label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? accentColor.withValues(alpha: 0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                def.icon,
                 color: isSelected ? accentColor : Colors.grey[600],
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                size: 22,
               ),
-            ),
-          ],
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  def.label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isSelected ? accentColor : Colors.grey[600],
+                    fontWeight:
+                        isSelected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

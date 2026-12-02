@@ -1,0 +1,960 @@
+/// College Basketball Odds screen featuring daily lines, live ESPN scores,
+/// betting leans, win-loss predictions, multi-book comparisons, and D-I team records.
+///
+/// Mirrors `web/src/app/college-basketball/page.tsx`.
+library;
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../models/college_basketball.dart';
+import '../providers/college_basketball_provider.dart';
+import '../widgets/cbb/cbb_game_card.dart';
+import '../widgets/cbb/cbb_shared_widgets.dart';
+import '../widgets/cbb/cbb_standings_view.dart';
+import '../widgets/cbb/cbb_top_leans_section.dart';
+
+class CollegeOddsScreen extends StatefulWidget {
+  final bool isActive;
+
+  const CollegeOddsScreen({
+    super.key,
+    this.isActive = true,
+  });
+
+  @override
+  State<CollegeOddsScreen> createState() => _CollegeOddsScreenState();
+}
+
+class _CollegeOddsScreenState extends State<CollegeOddsScreen>
+    with WidgetsBindingObserver {
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, GlobalKey> _gameKeys = {};
+  String? _highlightedGameId;
+  Timer? _highlightTimer;
+  AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider = context.read<CollegeBasketballProvider>();
+      if (widget.isActive) {
+        provider.loadInitialData();
+      }
+      _syncPolling(provider);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant CollegeOddsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final provider = context.read<CollegeBasketballProvider>();
+        if (widget.isActive && !provider.hasAttemptedLoad) {
+          provider.loadInitialData();
+        }
+        _syncPolling(provider);
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycleState = state;
+    if (mounted) {
+      _syncPolling(context.read<CollegeBasketballProvider>());
+    }
+  }
+
+  void _syncPolling(CollegeBasketballProvider provider) {
+    final active =
+        widget.isActive && _lifecycleState == AppLifecycleState.resumed;
+    provider.setScreenActive(active);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _highlightTimer?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyForGame(String id) =>
+      _gameKeys.putIfAbsent(id, () => GlobalKey());
+
+  Future<void> _scrollToGame(String gameId) async {
+    final provider = context.read<CollegeBasketballProvider>();
+    provider.ensureGameVisibleForLean(gameId);
+
+    setState(() => _highlightedGameId = gameId);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _highlightedGameId = null);
+    });
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+
+    final key = _gameKeys[gameId];
+    if (key?.currentContext != null) {
+      await Scrollable.ensureVisible(
+        key!.currentContext!,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.08,
+      );
+      return;
+    }
+
+    final visible = provider.visibleGames;
+    final idx = visible.indexWhere((a) => a.game.id == gameId);
+    if (idx < 0 || !_scrollController.hasClients) return;
+
+    final maxScroll = _scrollController.position.maxScrollExtent;
+    final ratio = visible.length <= 1 ? 0.0 : idx / (visible.length - 1);
+    _scrollController.jumpTo((maxScroll * ratio).clamp(0.0, maxScroll));
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final ctx = _gameKeys[gameId]?.currentContext;
+    if (ctx != null && ctx.mounted) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        alignment: 0.08,
+      );
+    }
+  }
+
+  Future<void> _handleFetchLatestOdds(
+    CollegeBasketballProvider provider,
+  ) async {
+    String? key = provider.sessionAdminKey;
+    if (key == null || key.isEmpty) {
+      key = await _promptForAdminKey(context);
+      if (key == null || key.trim().isEmpty || !mounted) return;
+    }
+    await provider.fetchLatestOdds(key.trim());
+  }
+
+  Future<String?> _promptForAdminKey(BuildContext context) {
+    final controller = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            'Admin Password',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Enter the admin password to pull fresh lines (each fetch uses Odds API credits).',
+                style: TextStyle(fontSize: 13, color: CbbColors.slate600),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                autofocus: true,
+                onSubmitted: (val) => Navigator.of(dialogContext).pop(val),
+                decoration: InputDecoration(
+                  hintText: 'Password',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text),
+              style: FilledButton.styleFrom(
+                backgroundColor: CbbColors.pinkDark,
+              ),
+              child: const Text('Fetch odds'),
+            ),
+          ],
+        );
+      },
+    ).whenComplete(controller.dispose);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = Provider.of<CollegeBasketballProvider>(context);
+    final league = provider.activeLeague;
+    final bottomInset = MediaQuery.paddingOf(context).bottom + 112;
+
+    return RefreshIndicator(
+      color: CbbColors.pink,
+      onRefresh: provider.refreshFromBackend,
+      child: CustomScrollView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _TopControlBar(
+                    provider: provider,
+                    onFetchPressed: () => _handleFetchLatestOdds(provider),
+                  ),
+                  if (provider.refreshNotice != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      provider.refreshNotice!.text,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: provider.refreshNotice!.ok
+                            ? CbbColors.emerald700
+                            : CbbColors.rose700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                ],
+              ),
+            ),
+          ),
+          if (provider.isLoading && provider.data == null)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: CbbColors.pink),
+                    SizedBox(height: 12),
+                    Text(
+                      'Loading college basketball data...',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: CbbColors.slate500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (league == null)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset),
+              sliver: SliverToBoxAdapter(
+                child: CbbCard(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'No college basketball data yet.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: CbbColors.slate700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        provider.loadError ??
+                            'Pull down to retry or run the scraper to pull odds and records.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: CbbColors.slate500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            // League title & updated timestamps
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Wrap(
+                    spacing: 14,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        league.season != null && league.season!.isNotEmpty
+                            ? '${league.title} · ${league.season}'
+                            : league.title,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: CbbColors.slate700,
+                        ),
+                      ),
+                      if (provider.tab == CbbTab.teams)
+                        Text(
+                          'Odds updated ${provider.timeAgo(league.oddsUpdatedAt)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: CbbColors.slate500,
+                          ),
+                        ),
+                      Text(
+                        'Records updated ${provider.timeAgo(league.recordsUpdatedAt)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: CbbColors.slate500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            if (provider.tab == CbbTab.games)
+              ..._buildGamesSlivers(context, provider, league)
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverToBoxAdapter(
+                  child: CbbStandingsView(
+                    key: ValueKey(league.oddsSportKey),
+                    provider: provider,
+                  ),
+                ),
+              ),
+
+            // Footer disclaimer
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 18, 16, bottomInset),
+              sliver: SliverToBoxAdapter(
+                child: _FooterDisclaimer(data: provider.data),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildGamesSlivers(
+    BuildContext context,
+    CollegeBasketballProvider provider,
+    CbbLeague league,
+  ) {
+    if (league.oddsStatus == CbbOddsStatus.inactive) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: CbbCard(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                children: [
+                  Text(
+                    'No ${league.title} betting lines are posted right now.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: CbbColors.slate700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'The Odds API has no active games for this league. Team records are still current — see the Team Records tab.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: CbbColors.slate500,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton(
+                    onPressed: () => provider.setTab(CbbTab.teams),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: CbbColors.pinkDark,
+                      side: const BorderSide(color: CbbColors.pinkBorder),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text(
+                      'View Team Records',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    final analysed = provider.analysedGames;
+    if (analysed.isEmpty) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: CbbCard(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                children: [
+                  const Text(
+                    'No upcoming games in the latest odds pull.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: CbbColors.slate700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Odds last pulled ${provider.timeAgo(league.oddsUpdatedAt)}.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: CbbColors.slate500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    final visible = provider.visibleGames;
+    final counts = provider.filterCounts;
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _OddsFreshnessBanner(provider: provider, league: league),
+              const SizedBox(height: 14),
+              CbbTopLeansSection(
+                entries: provider.topLeans,
+                upcomingCount: provider.upcomingGamesCount,
+                onSelectGame: _scrollToGame,
+              ),
+              const SizedBox(height: 14),
+              _FiltersAndSortBar(provider: provider, counts: counts),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+      if (visible.isEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: CbbCard(
+              padding: const EdgeInsets.all(28),
+              child: const Center(
+                child: Text(
+                  'No games match this filter right now.',
+                  style: TextStyle(fontSize: 13, color: CbbColors.slate500),
+                ),
+              ),
+            ),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final item = visible[index];
+                final game = item.game;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: CbbGameCard(
+                    key: _keyForGame(game.id),
+                    game: game,
+                    prediction: item.prediction,
+                    started: item.started,
+                    live: provider.liveScores[game.id],
+                    highlighted: _highlightedGameId == game.id,
+                  ),
+                );
+              },
+              childCount: visible.length,
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
+class _TopControlBar extends StatelessWidget {
+  final CollegeBasketballProvider provider;
+  final VoidCallback onFetchPressed;
+
+  const _TopControlBar({
+    required this.provider,
+    required this.onFetchPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget buildTabPill({bool expand = false}) => _SegmentedPill<CbbTab>(
+          value: provider.tab,
+          selectedBg: CbbColors.slate900,
+          expandItems: expand,
+          options: const [
+            (value: CbbTab.games, label: 'Games & Odds'),
+            (value: CbbTab.teams, label: 'Team Records'),
+          ],
+          onChanged: provider.setTab,
+        );
+
+    final genderPill = _SegmentedPill<CbbGender>(
+      value: provider.gender,
+      selectedBg: CbbColors.pinkDark,
+      options: const [
+        (value: CbbGender.men, label: 'Men'),
+        (value: CbbGender.women, label: 'Women'),
+      ],
+      onChanged: provider.setGender,
+    );
+
+    final fetchBtn = _FetchOddsButton(
+      refreshing: provider.isRefreshing,
+      onPressed: onFetchPressed,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              buildTabPill(expand: true),
+              const SizedBox(height: 10),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  genderPill,
+                  fetchBtn,
+                ],
+              ),
+            ],
+          );
+        }
+
+        return SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              buildTabPill(),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  genderPill,
+                  fetchBtn,
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SegmentedPill<T> extends StatelessWidget {
+  final T value;
+  final Color selectedBg;
+  final bool expandItems;
+  final List<({T value, String label})> options;
+  final ValueChanged<T> onChanged;
+
+  const _SegmentedPill({
+    required this.value,
+    required this.selectedBg,
+    this.expandItems = false,
+    required this.options,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: CbbColors.slate200),
+      ),
+      child: Row(
+        mainAxisSize: expandItems ? MainAxisSize.max : MainAxisSize.min,
+        children: options.map((opt) {
+          final selected = value == opt.value;
+          final pill = Semantics(
+            button: true,
+            selected: selected,
+            label: opt.label,
+            child: GestureDetector(
+              onTap: () => onChanged(opt.value),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected ? selectedBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Center(
+                  widthFactor: expandItems ? null : 1.0,
+                  child: Text(
+                    opt.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: selected ? Colors.white : CbbColors.slate600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          return expandItems ? Expanded(child: pill) : pill;
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _FetchOddsButton extends StatelessWidget {
+  final bool refreshing;
+  final VoidCallback onPressed;
+
+  const _FetchOddsButton({
+    required this.refreshing,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: refreshing ? null : onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: CbbColors.pinkDark,
+        side: const BorderSide(color: CbbColors.pinkBorder),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      ),
+      icon: refreshing
+          ? const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: CbbColors.pinkDark,
+              ),
+            )
+          : const Icon(Icons.refresh_rounded, size: 16),
+      label: Text(
+        refreshing ? 'Fetching odds…' : 'Fetch latest odds',
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+}
+
+class _OddsFreshnessBanner extends StatelessWidget {
+  final CollegeBasketballProvider provider;
+  final CbbLeague league;
+
+  const _OddsFreshnessBanner({
+    required this.provider,
+    required this.league,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final updatedAt = league.oddsUpdatedAt;
+    if (updatedAt == null || updatedAt.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final stale = provider.isOddsStale(league);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: stale ? CbbColors.amber50 : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: stale ? CbbColors.amber200 : CbbColors.slate200,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              stale ? Icons.warning_amber_rounded : Icons.access_time_rounded,
+              size: 16,
+              color: stale ? CbbColors.amber600 : CbbColors.slate400,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: stale ? CbbColors.amber900 : CbbColors.slate600,
+                ),
+                children: [
+                  TextSpan(
+                    text: 'Odds as of ${formatTipoff(updatedAt)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  TextSpan(text: ' (${provider.timeAgo(updatedAt)}). '),
+                  if (stale)
+                    const TextSpan(
+                      text:
+                          'Lines have probably moved since, so check the current price with the sportsbook before betting. ',
+                    ),
+                  const TextSpan(
+                    text:
+                        'Odds refresh once a day, around 4pm IST (early morning ET).',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FiltersAndSortBar extends StatelessWidget {
+  final CollegeBasketballProvider provider;
+  final Map<CbbGameFilter, int> counts;
+
+  const _FiltersAndSortBar({
+    required this.provider,
+    required this.counts,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final chips = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: CbbGameFilter.values.map((f) {
+          final selected = provider.filter == f;
+          final count = counts[f] ?? 0;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              selected: selected,
+              label: '${f.label} ($count)',
+              child: GestureDetector(
+                onTap: () => provider.setFilter(f),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected ? CbbColors.slate900 : Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color:
+                          selected ? Colors.transparent : CbbColors.slate200,
+                    ),
+                  ),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '${f.label} ',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: selected ? Colors.white : CbbColors.slate600,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '$count',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: selected
+                                ? Colors.white.withValues(alpha: 0.65)
+                                : CbbColors.slate400,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+
+    final sortPicker = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Sort',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: CbbColors.slate600,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: CbbColors.slate200),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<CbbGameSort>(
+              value: provider.sort,
+              isDense: true,
+              borderRadius: BorderRadius.circular(12),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: CbbColors.slate900,
+              ),
+              items: CbbGameSort.values
+                  .map(
+                    (s) => DropdownMenuItem<CbbGameSort>(
+                      value: s,
+                      child: Text(s.label),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (next) {
+                if (next != null) provider.setSort(next);
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 600) {
+          return Row(
+            children: [
+              Expanded(child: chips),
+              const SizedBox(width: 12),
+              sortPicker,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            chips,
+            const SizedBox(height: 8),
+            sortPicker,
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _FooterDisclaimer extends StatelessWidget {
+  final CollegeBasketballData? data;
+  const _FooterDisclaimer({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final oddsSrc = data?.sources.odds ?? 'The Odds API';
+    final recordsSrc = data?.sources.records ?? 'ESPN';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 1),
+          child: Icon(
+            Icons.info_outline_rounded,
+            size: 14,
+            color: CbbColors.slate400,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            "Odds are a once-a-day snapshot from $oddsSrc and move quickly — confirm the line with the sportsbook before betting. Predictions start from the sportsbooks' average win probability (vig removed) and adjust it with a season-records model (scoring margin, win–loss and home/road records, current streak, home court); a lean is shown only when that estimate beats the best available price. These are estimates, not guarantees or betting advice — please bet responsibly. Records from $recordsSrc.",
+            style: const TextStyle(
+              fontSize: 11,
+              color: CbbColors.slate400,
+              height: 1.45,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
