@@ -9,12 +9,10 @@ import 'package:frontend/services/cbb_live_scores_service.dart';
 
 class _FakeRepository extends CollegeBasketballRepository {
   final CollegeBasketballData payload;
-  final List<EspnCbbGame> liveGames;
   String? lastRefreshedKey;
 
   _FakeRepository({
     required this.payload,
-    this.liveGames = const [],
   });
 
   @override
@@ -41,7 +39,7 @@ class _FakeRepository extends CollegeBasketballRepository {
 
   @override
   Future<List<EspnCbbGame>> fetchScoreboard(String slug, String day) async {
-    return liveGames;
+    return const [];
   }
 }
 
@@ -333,6 +331,8 @@ void main() {
         -250,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.textContaining('Upset watch'));
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Upset watch'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -349,6 +349,8 @@ void main() {
         -200,
         scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.textContaining('All games'));
+      await tester.pumpAndSettle();
       await tester.tap(find.textContaining('All games'));
       await tester.pumpAndSettle();
 
