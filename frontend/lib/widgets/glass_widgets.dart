@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 class GlassContainer extends StatelessWidget {
@@ -13,8 +12,8 @@ class GlassContainer extends StatelessWidget {
   const GlassContainer({
     super.key,
     required this.child,
-    this.blur = 0, // Disabled blur for stability
-    this.opacity = 0.15,
+    this.blur = 0,
+    this.opacity = 1.0,
     this.borderRadius = 20,
     this.padding,
     this.width,
@@ -26,13 +25,27 @@ class GlassContainer extends StatelessWidget {
     return Container(
       width: width,
       height: height,
-      padding: padding,
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(opacity),
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: Colors.white.withOpacity(0.2), width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A0F172A),
+            blurRadius: 10,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
-      child: child,
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(borderRadius),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: padding != null
+            ? Padding(padding: padding!, child: child)
+            : child,
+      ),
     );
   }
 }
@@ -45,7 +58,7 @@ class LiquidBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFFE0EAFC),
+      color: const Color(0xFFF8FAFC),
       child: SafeArea(child: child),
     );
   }

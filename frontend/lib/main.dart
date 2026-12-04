@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:provider/provider.dart';
@@ -46,23 +45,28 @@ class TennisApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Sports Player Search',
+      title: 'SportsSearch',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF5D5FEF),
-          secondary: const Color(0xFFE0EAFC),
+          seedColor: const Color(0xFFFA2E72),
+          primary: const Color(0xFFFA2E72),
+          surface: const Color(0xFFF8FAFC),
         ),
         useMaterial3: true,
-        scaffoldBackgroundColor: Colors.transparent,
+        scaffoldBackgroundColor: const Color(0xFFF8FAFC),
+        dividerColor: const Color(0xFFF1F5F9),
         appBarTheme: const AppBarTheme(
           centerTitle: true,
-          backgroundColor: Colors.transparent,
+          backgroundColor: Color(0xFFF8FAFC),
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
           elevation: 0,
           titleTextStyle: TextStyle(
-            color: Color(0xFF1D1D1F),
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
+            color: Color(0xFF0F172A),
+            fontSize: 19,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
           ),
         ),
       ),
@@ -83,7 +87,9 @@ class MainNavigation extends StatefulWidget {
 }
 
 class _MainNavigationState extends State<MainNavigation> {
-  static const Color _kCollegeOddsAccent = Color(0xFFE02263);
+  static const Color _kBrandPink = Color(0xFFFA2E72);
+  static const Color _kBrandPinkLight = Color(0xFFFDF2F4);
+  static const Color _kBrandPinkDark = Color(0xFFE02263);
   int _selectedIndex = 0; // 0: Rankings, 1: Search, 2: Compare, 3: College Odds
 
   @override
@@ -91,8 +97,7 @@ class _MainNavigationState extends State<MainNavigation> {
     final sportProvider = Provider.of<SportProvider>(context);
     final currentSport = sportProvider.currentSport;
     final isCollegeOdds = _selectedIndex == 3;
-    final activeAccent =
-        isCollegeOdds ? _kCollegeOddsAccent : currentSport.accentColor;
+    const activeAccent = _kBrandPink;
 
     final List<Widget> screens = [
       _getRankingsScreen(currentSport.type),
@@ -102,13 +107,29 @@ class _MainNavigationState extends State<MainNavigation> {
     ];
 
     final List<_NavDef> navItems = [
-      const _NavDef(Icons.leaderboard_rounded, 'Rankings', Colors.indigo),
-      const _NavDef(Icons.search_rounded, 'Search', Colors.indigo),
-      const _NavDef(Icons.compare_arrows_rounded, 'Compare', Colors.indigo),
+      const _NavDef(
+        Icons.leaderboard_outlined,
+        Icons.leaderboard_rounded,
+        'Rankings',
+        _kBrandPink,
+      ),
+      const _NavDef(
+        Icons.search_rounded,
+        Icons.search_rounded,
+        'Search',
+        _kBrandPink,
+      ),
+      const _NavDef(
+        Icons.compare_arrows_rounded,
+        Icons.compare_arrows_rounded,
+        'Compare',
+        _kBrandPink,
+      ),
       const _NavDef(
         Icons.paid_outlined,
+        Icons.paid_rounded,
         'College Odds',
-        _kCollegeOddsAccent,
+        _kBrandPinkDark,
       ),
     ];
 
@@ -286,50 +307,38 @@ class _MainNavigationState extends State<MainNavigation> {
           ],
         ),
         bottomNavigationBar: Padding(
-          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 24),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
           child: Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(30),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.15),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.12),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(30),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.5),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Row(
-                    children: List.generate(
-                      navItems.length,
-                      (i) => Expanded(
-                        child: _BottomNavItem(
-                          def: navItems[i],
-                          accentColor: activeAccent,
-                          isSelected: displayIndex == i,
-                          onTap: () {
-                            if (_selectedIndex != i) {
-                              _clearAllSearchProviders();
-                              setState(() => _selectedIndex = i);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
+            child: Row(
+              mainAxisSize: MainAxisSize.max,
+              children: List.generate(
+                navItems.length,
+                (i) => Expanded(
+                  child: _BottomNavItem(
+                    def: navItems[i],
+                    accentColor: activeAccent,
+                    activeBg: _kBrandPinkLight,
+                    isSelected: displayIndex == i,
+                    onTap: () {
+                      if (_selectedIndex != i) {
+                        _clearAllSearchProviders();
+                        setState(() => _selectedIndex = i);
+                      }
+                    },
                   ),
                 ),
               ),
@@ -350,12 +359,11 @@ class _MainNavigationState extends State<MainNavigation> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isCollegeOdds ? Icons.paid_outlined : currentSport.icon,
-            color:
-                isCollegeOdds ? _kCollegeOddsAccent : currentSport.accentColor,
-            size: 24,
+            isCollegeOdds ? Icons.paid_rounded : currentSport.icon,
+            color: _kBrandPink,
+            size: 22,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Text(isCollegeOdds ? 'College Odds' : currentSport.name),
         ],
       ),
@@ -373,11 +381,15 @@ class _SportCategoryBar extends StatelessWidget {
     required this.currentSport,
   });
 
+  static const Color _kBrandPink = Color(0xFFFA2E72);
+  static const Color _kSlate200 = Color(0xFFE2E8F0);
+  static const Color _kSlate600 = Color(0xFF475569);
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 70,
-      margin: const EdgeInsets.only(top: 8),
+      height: 54,
+      margin: const EdgeInsets.only(top: 4),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -387,7 +399,7 @@ class _SportCategoryBar extends StatelessWidget {
           final isSelected = currentSport.type == sport.type;
 
           return Padding(
-            padding: const EdgeInsets.only(right: 12, bottom: 8),
+            padding: const EdgeInsets.only(right: 8, bottom: 10),
             child: GestureDetector(
               onTap: () {
                 if (currentSport.type != sport.type) {
@@ -399,34 +411,30 @@ class _SportCategoryBar extends StatelessWidget {
                   Provider.of<FootballNationalTeamProvider>(context,
                           listen: false)
                       .clearSearch();
-                  Provider.of<BasketballNationalTeamProvider>(context, listen: false)
+                  Provider.of<BasketballNationalTeamProvider>(context,
+                          listen: false)
                       .clearSearch();
 
                   sportProvider.setSport(sport);
                 }
               },
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
+                duration: const Duration(milliseconds: 200),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? sport.accentColor.withOpacity(0.15)
-                      : Colors.white.withOpacity(0.3),
-                  borderRadius: BorderRadius.circular(20),
+                  color: isSelected ? _kBrandPink : Colors.white,
+                  borderRadius: BorderRadius.circular(999),
                   border: Border.all(
-                    color: isSelected
-                        ? sport.accentColor
-                        : Colors.white.withOpacity(0.2),
-                    width: isSelected ? 2 : 1,
+                    color: isSelected ? _kBrandPink : _kSlate200,
                   ),
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
-                            color: sport.accentColor.withOpacity(0.2),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          )
+                            color: _kBrandPink.withValues(alpha: 0.25),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
                         ]
                       : null,
                 ),
@@ -435,18 +443,17 @@ class _SportCategoryBar extends StatelessWidget {
                   children: [
                     Icon(
                       sport.icon,
-                      color: isSelected ? sport.accentColor : Colors.grey[600],
-                      size: 20,
+                      color: isSelected ? Colors.white : _kSlate600,
+                      size: 18,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 7),
                     Text(
                       sport.name,
                       style: TextStyle(
-                        color:
-                            isSelected ? sport.accentColor : Colors.grey[700],
+                        color: isSelected ? Colors.white : _kSlate600,
                         fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.w500,
-                        fontSize: 14,
+                            isSelected ? FontWeight.w700 : FontWeight.w600,
+                        fontSize: 13,
                       ),
                     ),
                   ],
@@ -463,9 +470,10 @@ class _SportCategoryBar extends StatelessWidget {
 // ── Data holder ───────────────────────────────────────────────────────────────
 class _NavDef {
   final IconData icon;
+  final IconData activeIcon;
   final String label;
   final Color accent;
-  const _NavDef(this.icon, this.label, this.accent);
+  const _NavDef(this.icon, this.activeIcon, this.label, this.accent);
 }
 
 // ── Side rail for wide screens ────────────────────────────────────────────────
@@ -485,11 +493,11 @@ class _SideRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 200,
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.35),
+      width: 210,
+      decoration: const BoxDecoration(
+        color: Colors.white,
         border: Border(
-          right: BorderSide(color: Colors.white.withOpacity(0.3)),
+          right: BorderSide(color: Color(0xFFF1F5F9)),
         ),
       ),
       child: SafeArea(
@@ -497,20 +505,19 @@ class _SideRail extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 24),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: [
-                  Icon(Icons.sports_tennis,
-                      color: Colors.indigo.shade400, size: 22),
-                  const SizedBox(width: 8),
+                  Icon(Icons.sports_tennis, color: Color(0xFFFA2E72), size: 22),
+                  SizedBox(width: 8),
                   Text(
                     'SportsSearch',
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: Colors.indigo.shade700,
-                      letterSpacing: -0.3,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                      color: Color(0xFF0F172A),
+                      letterSpacing: -0.4,
                     ),
                   ),
                 ],
@@ -528,13 +535,15 @@ class _SideRail extends StatelessWidget {
             ),
             const Spacer(),
             if (kIsWeb)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                 child: Text(
-                  'Sports Player Search\nWeb Edition',
+                  'SportsSearch\nWeb Edition',
                   style: TextStyle(
-                      fontSize: 10, color: Colors.grey[500], height: 1.5),
+                    fontSize: 10,
+                    color: Color(0xFF94A3B8),
+                    height: 1.5,
+                  ),
                 ),
               ),
           ],
@@ -561,30 +570,30 @@ class _SideRailItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        duration: const Duration(milliseconds: 200),
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color:
-              isSelected ? accentColor.withOpacity(0.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          color: isSelected ? const Color(0xFFFDF2F4) : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
             Icon(
-              def.icon,
+              isSelected ? def.activeIcon : def.icon,
               size: 20,
-              color: isSelected ? accentColor : Colors.grey[600],
+              color: isSelected ? accentColor : const Color(0xFF94A3B8),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 def.label,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isSelected ? accentColor : Colors.grey[700],
+                  fontSize: 14,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected ? accentColor : const Color(0xFF64748B),
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -596,16 +605,18 @@ class _SideRailItem extends StatelessWidget {
   }
 }
 
-// ── Bottom nav item (mobile) ───────────────────────────────────────────────────
+// ── Bottom nav item (Instagram floating pill style) ──────────────────────────
 class _BottomNavItem extends StatelessWidget {
   final _NavDef def;
   final Color accentColor;
+  final Color activeBg;
   final bool isSelected;
   final VoidCallback onTap;
 
   const _BottomNavItem({
     required this.def,
     required this.accentColor,
+    required this.activeBg,
     required this.isSelected,
     required this.onTap,
   });
@@ -616,41 +627,28 @@ class _BottomNavItem extends StatelessWidget {
       button: true,
       selected: isSelected,
       label: def.label,
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? accentColor.withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                def.icon,
-                color: isSelected ? accentColor : Colors.grey[600],
-                size: 22,
+      child: Tooltip(
+        message: def.label,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: isSelected ? activeBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
               ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  def.label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: isSelected ? accentColor : Colors.grey[600],
-                    fontWeight:
-                        isSelected ? FontWeight.bold : FontWeight.normal,
-                  ),
-                ),
+              child: Icon(
+                isSelected ? def.activeIcon : def.icon,
+                color: isSelected ? accentColor : const Color(0xFF0F172A),
+                size: 24,
               ),
-            ],
+            ),
           ),
         ),
       ),
