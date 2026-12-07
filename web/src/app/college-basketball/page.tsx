@@ -9,7 +9,16 @@ import { TeamLogo, describeLeans, formatOdds, formatSpread, teamName, type LeanI
 import { PredictionPanel, AnalysisTable } from '@/components/cbb/PredictionPanel';
 import { TopLeans } from '@/components/cbb/TopLeans';
 import { useCbbLiveScores } from '@/hooks/useCbbLiveScores';
-import { scoreboardSlug, type CbbLiveScore } from '@/lib/cbbLiveScores';
+import { useCbbFinishedGames } from '@/hooks/useCbbFinishedGames';
+import {
+  findEspnGame,
+  findScore,
+  formatEspnDay,
+  recentEspnDays,
+  scoreboardSlug,
+  type CbbLiveScore,
+  type EspnCbbGame,
+} from '@/lib/cbbLiveScores';
 import type { CbbGame, CbbGameSide, CbbLeague, CbbTeam, CollegeBasketballData } from '@/types';
 
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
@@ -89,6 +98,7 @@ function TeamRow({
   moneyline,
   mismatch = false,
   live,
+  muted = false,
 }: {
   side: CbbGameSide;
   venue: 'home' | 'away';
@@ -98,9 +108,13 @@ function TeamRow({
   mismatch?: boolean;
   /** Live or final score from ESPN; adds the Score column. */
   live?: CbbLiveScore;
+  /** The game has started, so the spread and moneyline are stale pre-game lines: greyed out. */
+  muted?: boolean;
 }) {
   const name = side.short_name || side.name;
   const score = live ? live[venue] : null;
+  const lineClass = muted ? 'text-slate-400' : 'text-slate-900';
+  const lineTitle = muted ? 'Pre-game line' : undefined;
   return (
     <div
       className={`${live ? TEAM_GRID_SCORED : TEAM_GRID} items-center py-2.5 ${
@@ -155,19 +169,24 @@ function TeamRow({
         </div>
       )}
 
-      <div className="text-center">
-        <div className="font-extrabold text-slate-900 text-sm sm:text-base tabular-nums">{formatSpread(spread)}</div>
+      <div className="text-center" title={lineTitle}>
+        <div className={`font-extrabold ${lineClass} text-sm sm:text-base tabular-nums`}>{formatSpread(spread)}</div>
       </div>
 
-      <div className="text-center">
-        <div className="font-extrabold text-slate-900 text-sm sm:text-base tabular-nums">{formatOdds(moneyline?.price)}</div>
-        {moneyline && <div className="text-[10px] text-slate-400 font-medium truncate">{moneyline.book}</div>}
+      <div className="text-center" title={lineTitle}>
+        <div className={`font-extrabold ${lineClass} text-sm sm:text-base tabular-nums`}>{formatOdds(moneyline?.price)}</div>
+        {moneyline && (
+          <div className={`text-[10px] font-medium truncate ${muted ? 'text-slate-300' : 'text-slate-400'}`}>
+            {moneyline.book}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function BooksTable({ game }: { game: CbbGame }) {
+/** `muted`: the game has started, so every price here is a stale pre-game line and is greyed out. */
+function BooksTable({ game, muted = false }: { game: CbbGame; muted?: boolean }) {
   const prices = (side: 'home' | 'away') =>
     game.books.map((b) => b.moneyline?.[side]).filter((p): p is number => typeof p === 'number');
   const awayPrices = prices('away');
@@ -186,7 +205,7 @@ function BooksTable({ game }: { game: CbbGame }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
+      <div className={`overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 ${muted ? 'opacity-50 grayscale' : ''}`}>
         <table className="w-full text-xs sm:text-sm min-w-[560px]">
           <thead>
             <tr className="text-[10px] uppercase tracking-wider text-slate-400 text-left">
@@ -226,10 +245,16 @@ function BooksTable({ game }: { game: CbbGame }) {
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-slate-400">
-        Moneyline: <span className="font-bold text-emerald-700">green</span> = best price for that team,{' '}
-        <span className="font-bold text-rose-600">red</span> = worst. Always take the best number available.
-      </p>
+      {muted ? (
+        <p className="text-[11px] text-slate-400">
+          Pre-game prices. The game has started, so these lines can no longer be bet.
+        </p>
+      ) : (
+        <p className="text-[11px] text-slate-400">
+          Moneyline: <span className="font-bold text-emerald-700">green</span> = best price for that team,{' '}
+          <span className="font-bold text-rose-600">red</span> = worst. Always take the best number available.
+        </p>
+      )}
     </div>
   );
 }
@@ -279,6 +304,8 @@ function GameCard({
   // Postponed / cancelled games have a status but no score worth a column.
   const scored = live && live.state !== 'off' ? live : undefined;
   const isLive = live?.state === 'live';
+  // Once the game tips off, the lines on this card are a stale pre-game snapshot.
+  const linesMuted = started || live !== undefined;
 
   const toggleClass =
     '-ml-1 flex items-center gap-1 py-1.5 px-1 rounded-lg text-xs font-bold text-[#FA2E72] hover:text-[#E02263] active:bg-pink-50 cursor-pointer';
@@ -309,7 +336,12 @@ function GameCard({
           )}
         </div>
         {game.consensus_total !== null && (
-          <span className="text-xs font-bold text-slate-700 bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1 shrink-0">
+          <span
+            title={linesMuted ? 'Pre-game total' : undefined}
+            className={`text-xs font-bold bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1 shrink-0 ${
+              linesMuted ? 'text-slate-400' : 'text-slate-700'
+            }`}
+          >
             O/U {game.consensus_total}
           </span>
         )}
@@ -333,6 +365,7 @@ function GameCard({
                 moneyline={game.best_moneyline[side]}
                 mismatch={mismatch !== null}
                 live={scored}
+                muted={linesMuted}
               />
             ))}
           </div>
@@ -384,9 +417,53 @@ function GameCard({
       )}
       {showBooks && (
         <div className="mt-3 pt-3 border-t border-slate-100">
-          <BooksTable game={game} />
+          <BooksTable game={game} muted={linesMuted} />
         </div>
       )}
+    </article>
+  );
+}
+
+/** A finished game that wasn't on the odds board: teams, final score, records after the game. */
+function ResultCard({ game, teamsById }: { game: EspnCbbGame; teamsById: Map<string, CbbTeam> }) {
+  const rows = (['away', 'home'] as const).map((side) => {
+    const espnTeam = side === 'home' ? game.homeTeam : game.awayTeam;
+    // Prefer the page's own team data so names and logos match the odds cards.
+    const known = teamsById.get(side === 'home' ? game.homeId : game.awayId);
+    return {
+      side,
+      name: known?.short_name || espnTeam.shortName || known?.name || 'TBD',
+      logo: known?.logo || espnTeam.logo,
+      record: espnTeam.record ?? known?.record ?? null,
+      score: game[side],
+    };
+  });
+
+  return (
+    <article className="bg-white border border-slate-100 rounded-2xl shadow-xs px-4 py-3">
+      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500">
+        <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-900 text-white whitespace-nowrap">
+          {game.status || 'Final'}
+        </span>
+        <span className="flex items-center gap-1.5 whitespace-nowrap">
+          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          {formatTipoff(game.startsAt)}
+        </span>
+      </div>
+      <div className="mt-1 divide-y divide-slate-100">
+        {rows.map((r) => {
+          const lost = game.winner !== null && game.winner !== r.side;
+          const tone = lost ? 'text-slate-400' : 'text-slate-900';
+          return (
+            <div key={r.side} className="flex items-center gap-2.5 py-2">
+              <TeamLogo src={r.logo} name={r.name} size={28} />
+              <span className={`min-w-0 truncate text-sm font-bold ${tone}`}>{r.name}</span>
+              {r.record && <span className="shrink-0 text-xs font-semibold text-slate-400">({r.record})</span>}
+              <span className={`ml-auto pl-2 text-lg font-extrabold tabular-nums ${tone}`}>{r.score ?? '–'}</span>
+            </div>
+          );
+        })}
+      </div>
     </article>
   );
 }
@@ -420,6 +497,14 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
 
 type GameFilter = 'all' | 'leans' | 'upsets';
 type GameSort = 'time' | 'confidence' | 'edge';
+type GamesTab = 'upcoming' | 'finished';
+
+/** Finished tab: Eastern days loaded at first, and how far back "Show results from…" can go. */
+const FINISHED_INITIAL_DAYS = 2;
+const FINISHED_MAX_DAYS = 14;
+
+const EMPTY_CARD_CLASS = 'bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 shadow-xs';
+const LINK_BUTTON_CLASS = 'text-xs font-bold text-brand-pink hover:text-brand-pink-dark cursor-pointer';
 
 interface AnalysedGame {
   game: CbbGame;
@@ -429,10 +514,72 @@ interface AnalysedGame {
 }
 
 function GamesView({ league, now }: { league: CbbLeague; now: number }) {
+  const [gamesTab, setGamesTab] = useState<GamesTab>('upcoming');
+  // Held here so they survive a trip to the Finished tab and back.
   const [filter, setFilter] = useState<GameFilter>('all');
   const [sort, setSort] = useState<GameSort>('time');
-
   const teamsById = useMemo(() => new Map(league.teams.map((t) => [t.id, t])), [league]);
+
+  const tabs: [GamesTab, string][] = [
+    ['upcoming', 'Upcoming & live'],
+    ['finished', 'Finished'],
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-6 border-b border-slate-200" role="group" aria-label={`${league.title} games`}>
+        {tabs.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={gamesTab === value}
+            onClick={() => setGamesTab(value)}
+            className={`-mb-px border-b-2 px-1 pt-1 pb-2.5 text-sm font-bold transition-colors cursor-pointer ${
+              gamesTab === value ? 'border-brand-pink text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {gamesTab === 'upcoming' ? (
+        <UpcomingGames
+          league={league}
+          now={now}
+          teamsById={teamsById}
+          filter={filter}
+          onFilterChange={setFilter}
+          sort={sort}
+          onSortChange={setSort}
+          onShowFinished={() => setGamesTab('finished')}
+        />
+      ) : (
+        <FinishedGames league={league} now={now} teamsById={teamsById} />
+      )}
+    </div>
+  );
+}
+
+function UpcomingGames({
+  league,
+  now,
+  teamsById,
+  filter,
+  onFilterChange: setFilter,
+  sort,
+  onSortChange: setSort,
+  onShowFinished,
+}: {
+  league: CbbLeague;
+  now: number;
+  teamsById: Map<string, CbbTeam>;
+  filter: GameFilter;
+  onFilterChange: (filter: GameFilter) => void;
+  sort: GameSort;
+  onSortChange: (sort: GameSort) => void;
+  onShowFinished: () => void;
+}) {
   const liveScores = useCbbLiveScores(league.games, scoreboardSlug(league.odds_sport_key));
 
   const analysed = useMemo<AnalysedGame[]>(() => {
@@ -446,34 +593,48 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
       });
   }, [league, now, teamsById]);
 
+  const showFinishedButton = (
+    <button type="button" onClick={onShowFinished} className={`mt-3 ${LINK_BUTTON_CLASS}`}>
+      See finished games →
+    </button>
+  );
+
   if (league.odds_status === 'inactive') {
     return (
-      <div className="bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 shadow-xs">
+      <div className={EMPTY_CARD_CLASS}>
         <p className="text-slate-700 font-semibold">No {league.title} betting lines are posted right now.</p>
         <p className="text-slate-500 text-sm mt-1">
           The Odds API has no active games for this league. Team records are still current — see the Team Records tab.
         </p>
+        {showFinishedButton}
       </div>
     );
   }
 
-  if (analysed.length === 0) {
+  // Games ESPN has marked final move to the Finished tab.
+  const upcoming = analysed.filter((a) => liveScores.get(a.game.id)?.state !== 'final');
+  const finishedCount = analysed.length - upcoming.length;
+
+  if (upcoming.length === 0) {
     return (
-      <div className="bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 shadow-xs">
-        <p className="text-slate-700 font-semibold">No upcoming games in the latest odds pull.</p>
+      <div className={EMPTY_CARD_CLASS}>
+        <p className="text-slate-700 font-semibold">
+          {finishedCount > 0 ? 'Every game in the latest odds pull has finished.' : 'No upcoming games in the latest odds pull.'}
+        </p>
         <p className="text-slate-500 text-sm mt-1">Odds last pulled {timeAgo(league.odds_updated_at, now)}.</p>
+        {showFinishedButton}
       </div>
     );
   }
 
   const counts: Record<GameFilter, number> = {
-    all: analysed.length,
-    leans: analysed.filter((a) => a.leans.length > 0).length,
-    upsets: analysed.filter((a) => a.prediction?.recordsDisagree).length,
+    all: upcoming.length,
+    leans: upcoming.filter((a) => a.leans.length > 0).length,
+    upsets: upcoming.filter((a) => a.prediction?.recordsDisagree).length,
   };
   const strongestLean = (a: AnalysedGame) => Math.max(-1, ...a.leans.map((l) => l.strength));
   const isLive = (a: AnalysedGame) => (liveScores.get(a.game.id)?.state === 'live' ? 1 : 0);
-  const visible = analysed
+  const visible = upcoming
     .filter((a) => (filter === 'leans' ? a.leans.length > 0 : filter === 'upsets' ? a.prediction?.recordsDisagree : true))
     .sort(
       (a, b) =>
@@ -493,8 +654,8 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
       <OddsFreshness league={league} now={now} />
 
       <TopLeans
-        entries={analysed.flatMap((a) => a.leans.map((lean) => ({ game: a.game, lean })))}
-        upcomingCount={analysed.filter((a) => !a.started).length}
+        entries={upcoming.flatMap((a) => a.leans.map((lean) => ({ game: a.game, lean })))}
+        upcomingCount={upcoming.filter((a) => !a.started).length}
       />
 
       {/* Filters + sort */}
@@ -530,6 +691,12 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
         </label>
       </div>
 
+      {finishedCount > 0 && (
+        <button type="button" onClick={onShowFinished} className={`self-start -mt-1 ${LINK_BUTTON_CLASS}`}>
+          {finishedCount} finished {finishedCount === 1 ? 'game' : 'games'} moved to the Finished tab →
+        </button>
+      )}
+
       {visible.length === 0 ? (
         <div className="bg-white rounded-3xl p-8 text-center border border-slate-200 shadow-xs text-sm text-slate-500">
           No games match this filter right now.
@@ -546,6 +713,154 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
             />
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+interface FinishedBoardGame {
+  game: CbbGame;
+  live: CbbLiveScore;
+  prediction: GamePrediction | null;
+}
+
+/**
+ * Finished games from ESPN's Division I scoreboard, by US Eastern game date.
+ * The odds snapshot only lists games that hadn't started at the daily pull, so
+ * ESPN is the only source for results. Games from the odds board are shown as
+ * full cards with their pre-game lines greyed out; the rest as score cards.
+ */
+function FinishedGames({ league, now, teamsById }: { league: CbbLeague; now: number; teamsById: Map<string, CbbTeam> }) {
+  const [dayCount, setDayCount] = useState(FINISHED_INITIAL_DAYS);
+  const [query, setQuery] = useState('');
+  const days = useMemo(() => recentEspnDays(FINISHED_MAX_DAYS, now), [now]);
+  const scoreboard = useCbbFinishedGames(scoreboardSlug(league.odds_sport_key), days.slice(0, dayCount));
+
+  const sections = useMemo(
+    () =>
+      scoreboard.map(({ day, status, games }) => {
+        const finals = games.filter((g) => g.state === 'final');
+        const onBoard = new Set<string>();
+        const board: FinishedBoardGame[] = [];
+        for (const game of league.games) {
+          const espn = findEspnGame(game, finals);
+          const live = espn && findScore(game, [espn]);
+          if (!espn || !live) continue;
+          onBoard.add(espn.id);
+          board.push({ game, live, prediction: predictGame(game, teamsById) });
+        }
+        const latestFirst = (a: string, b: string) => Date.parse(b) - Date.parse(a);
+        board.sort((a, b) => latestFirst(a.game.commence_time, b.game.commence_time));
+        const others = finals.filter((g) => !onBoard.has(g.id)).sort((a, b) => latestFirst(a.startsAt, b.startsAt));
+        return { day, status, board, others };
+      }),
+    [scoreboard, league, teamsById]
+  );
+
+  const q = query.trim().toLowerCase();
+  const matches = (...names: (string | null | undefined)[]) => !q || names.some((n) => n?.toLowerCase().includes(q));
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <p className="text-xs text-slate-500 font-medium">
+          Final scores from ESPN, grouped by US game date (Eastern time). Games from the odds board keep their pre-game
+          lines, greyed out.
+        </p>
+        <label className="flex items-center gap-2 bg-white border border-slate-200 rounded-full px-4 py-2.5 sm:py-2 shadow-xs sm:w-64 shrink-0 focus-within:border-brand-pink/50 focus-within:ring-2 focus-within:ring-brand-pink/15">
+          <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search team"
+            aria-label="Search finished games by team"
+            enterKeyHint="search"
+            className="flex-1 bg-transparent text-base sm:text-sm outline-none placeholder:text-slate-400 min-w-0"
+          />
+        </label>
+      </div>
+
+      {sections.map(({ day, status, board, others }) => {
+        const shownBoard = board.filter(({ game }) =>
+          matches(game.home.name, game.home.short_name, game.away.name, game.away.short_name)
+        );
+        const shownOthers = others.filter((g) =>
+          matches(
+            g.homeTeam.name,
+            g.homeTeam.shortName,
+            g.awayTeam.name,
+            g.awayTeam.shortName,
+            teamsById.get(g.homeId)?.name,
+            teamsById.get(g.awayId)?.name
+          )
+        );
+        const total = board.length + others.length;
+        const shown = shownBoard.length + shownOthers.length;
+
+        return (
+          <section key={day} aria-labelledby={`finished-${day}`} className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-3 border-b border-slate-100 pb-1.5">
+              <h2 id={`finished-${day}`} className="text-sm font-extrabold text-slate-900">
+                {formatEspnDay(day)}
+              </h2>
+              {status === 'ok' && total > 0 && (
+                <span className="text-xs font-semibold text-slate-400 tabular-nums">
+                  {q ? `${shown} of ${total}` : total} finished
+                </span>
+              )}
+            </div>
+
+            {status === 'loading' ? (
+              <p className="flex items-center gap-2 py-3 text-sm font-medium text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin text-brand-pink" aria-hidden="true" />
+                Loading results…
+              </p>
+            ) : status === 'error' ? (
+              <p className="py-3 text-sm font-medium text-rose-700">
+                Couldn&apos;t load results from ESPN. Retrying every minute.
+              </p>
+            ) : shown === 0 ? (
+              <p className="py-3 text-sm text-slate-500">
+                {total === 0 ? 'No finished games yet.' : 'No teams match your search.'}
+              </p>
+            ) : (
+              <>
+                {shownBoard.length > 0 && (
+                  <div className="flex flex-col gap-3">
+                    <h3 className="text-[10px] uppercase tracking-wider font-bold text-slate-400">On the odds board</h3>
+                    {shownBoard.map((b) => (
+                      <GameCard key={b.game.id} game={b.game} prediction={b.prediction} started live={b.live} />
+                    ))}
+                  </div>
+                )}
+                {shownOthers.length > 0 && (
+                  <div className="flex flex-col gap-2.5">
+                    {shownBoard.length > 0 && (
+                      <h3 className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                        Other Division I results
+                      </h3>
+                    )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {shownOthers.map((g) => (
+                        <ResultCard key={g.id} game={g} teamsById={teamsById} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
+
+      {dayCount < FINISHED_MAX_DAYS && (
+        <button
+          type="button"
+          onClick={() => setDayCount((c) => c + 1)}
+          className="self-center px-5 py-2 rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer active:scale-95"
+        >
+          Show results from {formatEspnDay(days[dayCount])}
+        </button>
       )}
     </div>
   );

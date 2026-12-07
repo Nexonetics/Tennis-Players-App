@@ -26,10 +26,25 @@ export interface CbbLiveScore {
   changed?: boolean;
 }
 
+/** A team as ESPN lists it on the scoreboard; used for games that aren't on the odds board. */
+export interface EspnCbbTeam {
+  /** "Florida Gators" */
+  name: string;
+  /** "Florida" */
+  shortName: string;
+  logo: string | null;
+  /** Overall record including this game, e.g. "8-2". */
+  record: string | null;
+}
+
 /** One ESPN game, reduced to what the cards need. */
 export interface EspnCbbGame {
+  /** ESPN event id. */
+  id: string;
   homeId: string;
   awayId: string;
+  homeTeam: EspnCbbTeam;
+  awayTeam: EspnCbbTeam;
   startsAt: string;
   state: 'pre' | CbbLiveState;
   status: string;
@@ -57,16 +72,36 @@ export function espnDay(iso: string): string {
   return easternDay.format(new Date(iso)).replace(/-/g, '');
 }
 
+/** The last `count` Eastern days, newest first: ["20261207", "20261206", ...]. */
+export function recentEspnDays(count: number, now: number): string[] {
+  const today = espnDay(new Date(now).toISOString());
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(4, 6)) - 1;
+  const day = Number(today.slice(6, 8));
+  // Calendar arithmetic in UTC, so DST changes can't skip or repeat a day.
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(year, month, day - i)).toISOString().slice(0, 10).replace(/-/g, ''),
+  );
+}
+
+/** "20261206" -> "Sun, Dec 6". */
+export function formatEspnDay(day: string): string {
+  const date = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)), 12));
+  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
 // --- ESPN response shape (only the fields read here) ---
 
 interface EspnCompetitor {
   homeAway?: string;
   score?: string;
   winner?: boolean;
-  team?: { id?: string };
+  team?: { id?: string; displayName?: string; shortDisplayName?: string; logo?: string };
+  records?: { type?: string; summary?: string }[];
 }
 
 interface EspnEvent {
+  id?: string;
   date?: string;
   status?: { type?: { state?: string; completed?: boolean; shortDetail?: string } };
   competitions?: { date?: string; competitors?: EspnCompetitor[] }[];
@@ -75,6 +110,16 @@ interface EspnEvent {
 function toNumber(score: string | undefined): number | null {
   const n = score === undefined || score === '' ? NaN : Number(score);
   return Number.isFinite(n) ? n : null;
+}
+
+function parseTeam(c: EspnCompetitor): EspnCbbTeam {
+  const name = c.team?.displayName || c.team?.shortDisplayName || '';
+  return {
+    name,
+    shortName: c.team?.shortDisplayName || name,
+    logo: c.team?.logo || null,
+    record: c.records?.find((r) => r.type === 'total')?.summary || null,
+  };
 }
 
 function parseEvent(event: EspnEvent): EspnCbbGame | null {
@@ -86,11 +131,15 @@ function parseEvent(event: EspnEvent): EspnCbbGame | null {
   const type = event.status?.type;
   const state: EspnCbbGame['state'] =
     type?.state === 'in' ? 'live' : type?.state === 'pre' ? 'pre' : type?.completed ? 'final' : 'off';
+  const startsAt = comp?.date || event.date || '';
 
   return {
+    id: event.id || `${away.team.id}@${home.team.id}:${startsAt}`,
     homeId: home.team.id,
     awayId: away.team.id,
-    startsAt: comp?.date || event.date || '',
+    homeTeam: parseTeam(home),
+    awayTeam: parseTeam(away),
+    startsAt,
     state,
     status: type?.shortDetail || '',
     home: state === 'pre' ? null : toNumber(home.score),
@@ -118,11 +167,11 @@ export async function fetchCbbScoreboard(
 }
 
 /**
- * The ESPN score for an odds game, or null if ESPN has none yet (not started,
- * or no match). Neutral-site games can list home/away the other way round from
- * the sportsbooks, so a reversed match is accepted and its scores swapped back.
+ * The ESPN game for an odds game (same two teams, close tip-off), or null.
+ * Neutral-site games can list home/away the other way round from the
+ * sportsbooks, so a reversed match is accepted.
  */
-export function findScore(game: CbbGame, espnGames: EspnCbbGame[]): CbbLiveScore | null {
+export function findEspnGame(game: CbbGame, espnGames: EspnCbbGame[]): EspnCbbGame | null {
   const homeId = game.home.team_id;
   const awayId = game.away.team_id;
   if (!homeId || !awayId) return null;
@@ -133,16 +182,26 @@ export function findScore(game: CbbGame, espnGames: EspnCbbGame[]): CbbLiveScore
     const reversed = e.homeId === awayId && e.awayId === homeId;
     if (!sameWay && !reversed) continue;
     if (Math.abs(Date.parse(e.startsAt) - tipoff) > MAX_TIPOFF_DRIFT_MS) continue;
-    if (e.state === 'pre') return null;
-
-    const flip = (side: 'home' | 'away' | null) => (side === null ? null : side === 'home' ? 'away' : 'home');
-    return {
-      state: e.state,
-      status: e.status,
-      home: sameWay ? e.home : e.away,
-      away: sameWay ? e.away : e.home,
-      winner: sameWay ? e.winner : flip(e.winner),
-    };
+    return e;
   }
   return null;
+}
+
+/**
+ * The ESPN score for an odds game, or null if ESPN has none yet (not started,
+ * or no match). A reversed home/away match has its scores swapped back.
+ */
+export function findScore(game: CbbGame, espnGames: EspnCbbGame[]): CbbLiveScore | null {
+  const e = findEspnGame(game, espnGames);
+  if (!e || e.state === 'pre') return null;
+
+  const sameWay = e.homeId === game.home.team_id;
+  const flip = (side: 'home' | 'away' | null) => (side === null ? null : side === 'home' ? 'away' : 'home');
+  return {
+    state: e.state,
+    status: e.status,
+    home: sameWay ? e.home : e.away,
+    away: sameWay ? e.away : e.home,
+    winner: sameWay ? e.winner : flip(e.winner),
+  };
 }
