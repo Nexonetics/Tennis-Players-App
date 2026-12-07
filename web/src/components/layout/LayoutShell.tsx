@@ -13,8 +13,8 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const segment = useSelectedLayoutSegment();
 
-  // The admin dashboard is full-screen, without the public site's navigation.
-  if (segment === 'admin') {
+  // The admin dashboard and auth pages are full-screen, without the public site's navigation.
+  if (segment === 'admin' || segment === 'login' || segment === 'register') {
     return (
       <>
         <RouteSync />
