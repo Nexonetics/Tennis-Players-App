@@ -2,7 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { SportsSearchLogo } from '@/components/ui/SportsSearchLogo';
 
 export const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -92,18 +92,30 @@ export const AuthField: React.FC<AuthFieldProps> = ({ label, icon: Icon, error, 
   );
 };
 
-export const SubmitButton: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+/** `loading`: the request is in flight; the button is disabled and shows a spinner. */
+export const SubmitButton: React.FC<{ children: React.ReactNode; loading?: boolean }> = ({ children, loading = false }) => (
   <button
     type="submit"
-    className="group mt-2 w-full h-13 rounded-full bg-[#FA2E72] hover:bg-[#E02263] active:scale-[0.99] text-white text-base font-semibold flex items-center justify-center gap-2 shadow-lg shadow-[#FA2E72]/25 transition-[background-color,transform]"
+    disabled={loading}
+    aria-busy={loading || undefined}
+    className="group mt-2 w-full h-13 rounded-full bg-[#FA2E72] hover:bg-[#E02263] active:scale-[0.99] disabled:opacity-70 disabled:cursor-wait disabled:active:scale-100 text-white text-base font-semibold flex items-center justify-center gap-2 shadow-lg shadow-[#FA2E72]/25 transition-[background-color,transform]"
   >
     {children}
-    <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-0.5" aria-hidden />
+    {loading ? (
+      <Loader2 className="w-5 h-5 animate-spin" aria-hidden />
+    ) : (
+      <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-0.5" aria-hidden />
+    )}
   </button>
 );
 
-export const FormMessage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <p role="status" className="rounded-xl bg-[#FDF2F4] border border-[#FA2E72]/15 px-4 py-3 text-sm text-[#BE185D]">
-    {children}
-  </p>
-);
+export const FormMessage: React.FC<{ children: React.ReactNode; tone?: 'info' | 'error' }> = ({ children, tone = 'info' }) =>
+  tone === 'error' ? (
+    <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+      {children}
+    </p>
+  ) : (
+    <p role="status" className="rounded-xl bg-[#FDF2F4] border border-[#FA2E72]/15 px-4 py-3 text-sm text-[#BE185D]">
+      {children}
+    </p>
+  );

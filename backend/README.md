@@ -92,8 +92,19 @@ PYTHONPATH=. pytest
 ## 🛠️ Common Endpoints Summary
 
 - `GET /` - Root health check
-- `POST /auth/register` & `POST /auth/token` - Authentication
+- `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` - Website accounts (send the login `token` as `Authorization: Bearer <token>`)
 - `GET /players` - Tennis players listing & search
 - `GET /tt-players` - Table Tennis players
 - `GET /football-national-teams` - Football National Teams
 - `GET /basketball-clubs` - Basketball Clubs
+
+---
+
+## 👤 Website Accounts
+
+Sign-up / login for the website (`web/src/lib/auth.ts`). Accounts live in the existing `users` table; sessions in `auth_sessions`.
+
+```bash
+python create_auth_tables.py                                  # once per database (Lambda runs with AUTO_CREATE_TABLES=0)
+python create_user.py --name "Alex Demo" --email alex@example.com   # prints a generated password
+```

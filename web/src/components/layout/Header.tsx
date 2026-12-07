@@ -17,6 +17,7 @@ import {
   BadgeDollarSign,
 } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
+import { AccountMenu } from './AccountMenu';
 import { UnifiedAthlete } from '@/types';
 import { searchAllAthletes } from '@/lib/localDataService';
 import { useOverlay } from '@/hooks/useOverlay';
@@ -518,15 +519,18 @@ export const Header: React.FC = () => {
           )}
         </div>
 
-        {/* Right side control (Search button on mobile) */}
-        <button
-          type="button"
-          onClick={() => setIsMobileSearchOpen(true)}
-          className="md:hidden p-2.5 text-slate-600 rounded-full active:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
-          aria-label="Search"
-        >
-          <Search className="w-5 h-5" strokeWidth={1.9} />
-        </button>
+        {/* Right side controls: Search button (mobile) and account */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsMobileSearchOpen(true)}
+            className="md:hidden p-2.5 text-slate-600 rounded-full active:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
+            aria-label="Search"
+          >
+            <Search className="w-5 h-5" strokeWidth={1.9} />
+          </button>
+          <AccountMenu />
+        </div>
       </div>
 
       {isMobileSearchOpen && (

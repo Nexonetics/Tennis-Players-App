@@ -6,6 +6,7 @@ from app.models.basketball_national_team import BasketballNationalTeam, Basketba
 from app.models.basketball_club import BasketballClub
 from app.models.college_basketball import CollegeBasketballSnapshot
 from app.models.analytics import AnalyticsSession, AnalyticsEvent
+from app.models.user import User, AuthSession
 
 __all__ = [
     "Base",
@@ -25,6 +26,8 @@ __all__ = [
     "CollegeBasketballSnapshot",
     "AnalyticsSession",
     "AnalyticsEvent",
+    "User",
+    "AuthSession",
 ]
 
 
