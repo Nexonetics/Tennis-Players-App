@@ -121,4 +121,4 @@ python create_odds_alert_tables.py   # once per database
 Environment (backend `.env` locally; Lambda function configuration in production):
 
 - `GMAIL_USER`, `GMAIL_APP_PASSWORD` — Gmail account + app password used to send alert emails (without them, alerts save but no email is sent)
-- `SITE_URL` — public site URL for links in the emails, e.g. `https://aslam-nexonetics.github.io/Tennis-Players-App`
+- `SITE_URL` — public site URL for links in the emails, e.g. `https://nexonetics.github.io/Tennis-Players-App` (this branch's preview: `.../previews/next-feature-new-db-integration`)
