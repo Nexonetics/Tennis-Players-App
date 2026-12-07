@@ -7,6 +7,7 @@ from app.models.basketball_club import BasketballClub
 from app.models.college_basketball import CollegeBasketballSnapshot
 from app.models.analytics import AnalyticsSession, AnalyticsEvent
 from app.models.user import User, AuthSession
+from app.models.odds_alert import OddsAlert, OddsAlertNotification
 
 __all__ = [
     "Base",
@@ -28,6 +29,8 @@ __all__ = [
     "AnalyticsEvent",
     "User",
     "AuthSession",
+    "OddsAlert",
+    "OddsAlertNotification",
 ]
 
 

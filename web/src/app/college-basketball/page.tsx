@@ -8,6 +8,7 @@ import { findRecordOddsMismatch, predictGame, type GamePrediction } from '@/lib/
 import { TeamLogo, describeLeans, formatOdds, formatSpread, teamName, type LeanItem } from '@/components/cbb/shared';
 import { PredictionPanel, AnalysisTable } from '@/components/cbb/PredictionPanel';
 import { TopLeans } from '@/components/cbb/TopLeans';
+import { OddsAlertsView } from '@/components/cbb/OddsAlertsView';
 import { useCbbLiveScores } from '@/hooks/useCbbLiveScores';
 import { useCbbFinishedGames } from '@/hooks/useCbbFinishedGames';
 import {
@@ -1004,7 +1005,7 @@ export default function CollegeBasketballPage() {
   const { gender, setGender } = useSports();
   const [data, setData] = useState<CollegeBasketballData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'games' | 'teams'>('games');
+  const [tab, setTab] = useState<'games' | 'teams' | 'alerts'>('games');
   // Captured once on load so renders stay pure; drives 'started' badges and 'updated X ago'.
   const [now, setNow] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -1037,6 +1038,8 @@ export default function CollegeBasketballPage() {
         if (cancelled) return;
         setData(d);
         setNow(Date.now());
+        // Alert emails link to #alerts.
+        if (window.location.hash === '#alerts') setTab('alerts');
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
@@ -1058,6 +1061,7 @@ export default function CollegeBasketballPage() {
               [
                 ['games', 'Games & Odds'],
                 ['teams', 'Team Records'],
+                ['alerts', 'Alerts'],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -1065,7 +1069,7 @@ export default function CollegeBasketballPage() {
                 type="button"
                 aria-pressed={tab === value}
                 onClick={() => setTab(value)}
-                className={`flex-1 md:flex-none px-4 sm:px-6 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                className={`flex-1 md:flex-none px-2.5 sm:px-6 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                   tab === value ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -1132,11 +1136,17 @@ export default function CollegeBasketballPage() {
             <span className="font-bold text-slate-700">
               {league.title} · {league.season}
             </span>
-            {tab === 'teams' && <span>Odds updated {timeAgo(league.odds_updated_at, now)}</span>}
+            {tab !== 'games' && <span>Odds updated {timeAgo(league.odds_updated_at, now)}</span>}
             <span>Records updated {timeAgo(league.records_updated_at, now)}</span>
           </div>
 
-          {tab === 'games' ? <GamesView league={league} now={now} /> : <StandingsView key={league.odds_sport_key} league={league} />}
+          {tab === 'games' ? (
+            <GamesView league={league} now={now} />
+          ) : tab === 'teams' ? (
+            <StandingsView key={league.odds_sport_key} league={league} />
+          ) : (
+            data && <OddsAlertsView data={data} league={gender === 'Women' ? 'women' : 'men'} now={now} />
+          )}
 
           <p className="flex items-start gap-2 text-[11px] text-slate-400 font-medium">
             <Info className="w-3.5 h-3.5 mt-px shrink-0" />

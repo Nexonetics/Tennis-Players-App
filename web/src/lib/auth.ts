@@ -184,6 +184,24 @@ export async function logout(): Promise<void> {
   }
 }
 
+/**
+ * Calls an endpoint that needs a signed-in user. If the server says the session is gone
+ * (401), the site signs out too, so the UI shows the logged-out state.
+ */
+export async function authRequest<T>(
+  path: string,
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
+): Promise<T> {
+  const session = getSnapshot();
+  if (!session) throw new AuthApiError('Please log in first.', 401);
+  try {
+    return await request<T>(path, { ...init, headers: { ...init.headers, ...bearer(session.token) } });
+  } catch (err) {
+    if (err instanceof AuthApiError && err.status === 401 && getSnapshot()?.token === session.token) setSession(null);
+    throw err;
+  }
+}
+
 let verifiedToken: string | null = null;
 
 /**

@@ -93,6 +93,7 @@ PYTHONPATH=. pytest
 
 - `GET /` - Root health check
 - `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` - Website accounts (send the login `token` as `Authorization: Bearer <token>`)
+- `GET /odds-alerts`, `POST /odds-alerts`, `DELETE /odds-alerts/{id}` - Moneyline alerts on College Odds teams (signed in)
 - `GET /players` - Tennis players listing & search
 - `GET /tt-players` - Table Tennis players
 - `GET /football-national-teams` - Football National Teams
@@ -108,3 +109,16 @@ Sign-up / login for the website (`web/src/lib/auth.ts`). Accounts live in the ex
 python create_auth_tables.py                                  # once per database (Lambda runs with AUTO_CREATE_TABLES=0)
 python create_user.py --name "Alex Demo" --email alex@example.com   # prints a generated password
 ```
+
+## 🔔 Odds Alerts (College Odds)
+
+Signed-in users pick teams and a moneyline (e.g. `+100`); when the odds have a team at that price or better for an upcoming game, they get one email per game. Checked after every odds pull (`college_basketball_service.refresh`: the daily scheduled pull and the admin button) and right after an alert is saved.
+
+```bash
+python create_odds_alert_tables.py   # once per database
+```
+
+Environment (backend `.env` locally; Lambda function configuration in production):
+
+- `GMAIL_USER`, `GMAIL_APP_PASSWORD` — Gmail account + app password used to send alert emails (without them, alerts save but no email is sent)
+- `SITE_URL` — public site URL for links in the emails, e.g. `https://aslam-nexonetics.github.io/Tennis-Players-App`

@@ -1,4 +1,5 @@
 import hmac
+import logging
 import os
 import sys
 
@@ -13,6 +14,8 @@ except ImportError:
     # Local dev: the module lives in <repo>/scraper.
     sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "scraper")))
     import college_basketball_odds as cbb
+
+logger = logging.getLogger(__name__)
 
 LATEST_KEY = "latest"
 # A second press within this window returns the data just pulled instead of spending credits again.
@@ -61,4 +64,17 @@ def refresh(db: Session) -> dict:
         raise RefreshError(str(exc)) from None
 
     save_latest(db, payload)
+    _send_odds_alerts(db, payload)
     return payload
+
+
+def _send_odds_alerts(db: Session, payload: dict) -> None:
+    """Email users whose moneyline alerts the new odds meet. A failure here is logged and
+    swallowed: the odds were saved, and the next pull retries anything not sent."""
+    from app.services import odds_alert_service  # imported here: it imports this module
+
+    try:
+        print(f"Odds alerts: {odds_alert_service.notify(db, payload)}")  # CloudWatch Logs
+    except Exception:
+        logger.exception("Odds alerts failed after the odds refresh")
+        db.rollback()
