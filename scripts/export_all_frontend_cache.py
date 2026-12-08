@@ -364,26 +364,75 @@ def export_all():
             json.dump(tt_histories, f, ensure_ascii=False, indent=2)
         print(f"   Saved {os.path.join(OUT_DIR, 'tt_player_histories.json')} ({len(tt_histories)} TT players)")
 
+        # Helper for normalizing team names between active and historical tables
+        import re as _re
+        import unicodedata as _ud
+        def _norm_team(s: str) -> str:
+            if not s: return ""
+            nfkd = _ud.normalize('NFKD', s)
+            no_accents = ''.join([c for c in nfkd if not _ud.combining(c)])
+            cleaned = _re.sub(r'[^a-zA-Z0-9\s]', ' ', no_accents).lower()
+            return ' '.join(sorted([w for w in cleaned.split() if w]))
+
+        _TEAM_ALIASES = {
+            'usa': 'united states',
+            'korea dpr': 'north korea',
+            'korea republic': 'south korea',
+            'ir iran': 'iran',
+            'czechia': 'czech republic',
+            'cote d ivoire': 'ivory coast',
+            'cabo verde': 'cape verde',
+            'china pr': 'china',
+            'hong kong china': 'hong kong',
+        }
+
+        def _build_hist_to_active_map(active_list, hist_list):
+            active_lookup = {}
+            for t in active_list:
+                cat = (t.category or 'men').lower()
+                k = (_norm_team(t.name), cat)
+                active_lookup[k] = t.id
+                for a, c in _TEAM_ALIASES.items():
+                    if _norm_team(a) == k[0]:
+                        active_lookup[(_norm_team(c), cat)] = t.id
+                    elif _norm_team(c) == k[0]:
+                        active_lookup[(_norm_team(a), cat)] = t.id
+            mapping = {}
+            for h in hist_list:
+                cat = (h.category or 'men').lower()
+                aid = active_lookup.get((_norm_team(h.name), cat))
+                if aid is not None:
+                    mapping[h.id] = aid
+            return mapping
+
         # -------------------------------------------------------------
         # 4. FOOTBALL NATIONAL TEAMS & HISTORIES
         # -------------------------------------------------------------
         print("\n4. Exporting Football National Teams & Histories...")
+        fb_teams = db.query(FootballNationalTeam).order_by(FootballNationalTeam.category.asc(), FootballNationalTeam.ranking.asc()).all()
+        fb_hist_teams = db.query(FootballHistoricalTeam).all()
+        fb_hist_to_active = _build_hist_to_active_map(fb_teams, fb_hist_teams)
+
         fb_histories = {}
         fb_career_high_map = {}
+        fb_latest_points_map = {}
         all_fb_hist = db.query(FootballHistoricalRanking).order_by(
             FootballHistoricalRanking.ranking_year.asc(),
             FootballHistoricalRanking.ranking_month.asc(),
             FootballHistoricalRanking.ranking_date.asc()
         ).all()
         for r in all_fb_hist:
-            tid = str(r.team_id)
+            active_id = fb_hist_to_active.get(r.team_id)
+            if active_id is None:
+                continue
+            tid = str(active_id)
             dt_str = f"{r.ranking_year:04d}-{r.ranking_month:02d}-{r.ranking_date:02d}"
             fb_histories.setdefault(tid, []).append({"rank": r.rank, "points": r.points, "date": dt_str})
+            fb_latest_points_map[active_id] = r.points
             if r.rank > 0:
-                if r.team_id not in fb_career_high_map or r.rank < fb_career_high_map[r.team_id]["rank"]:
-                    fb_career_high_map[r.team_id] = {"rank": r.rank, "date": dt_str}
+                if active_id not in fb_career_high_map or r.rank < fb_career_high_map[active_id]["rank"]:
+                    fb_career_high_map[active_id] = {"rank": r.rank, "date": dt_str}
 
-        fb_teams = db.query(FootballNationalTeam).order_by(FootballNationalTeam.category.asc(), FootballNationalTeam.ranking.asc()).all()
         fb_export = []
         for t in fb_teams:
             ch = fb_career_high_map.get(t.id, {})
@@ -402,6 +451,7 @@ def export_all():
                 "website": t.website,
                 "description": t.description,
                 "ranking": t.ranking,
+                "points": round(fb_latest_points_map[t.id], 2) if t.id in fb_latest_points_map and fb_latest_points_map[t.id] else None,
                 "highest_ranking": ch_rank,
                 "highest_ranking_date": ch_date,
                 "career_high_rank": ch_rank,
@@ -427,22 +477,30 @@ def export_all():
         # 5. BASKETBALL NATIONAL TEAMS & HISTORIES
         # -------------------------------------------------------------
         print("\n5. Exporting Basketball National Teams & Histories...")
+        bb_teams = db.query(BasketballNationalTeam).order_by(BasketballNationalTeam.category.asc(), BasketballNationalTeam.ranking.asc()).all()
+        bb_hist_teams = db.query(BasketballHistoricalTeam).all()
+        bb_hist_to_active = _build_hist_to_active_map(bb_teams, bb_hist_teams)
+
         bb_histories = {}
         bb_career_high_map = {}
+        bb_latest_points_map = {}
         all_bb_hist = db.query(BasketballHistoricalRanking).order_by(
             BasketballHistoricalRanking.ranking_year.asc(),
             BasketballHistoricalRanking.ranking_month.asc(),
             BasketballHistoricalRanking.ranking_date.asc()
         ).all()
         for r in all_bb_hist:
-            tid = str(r.team_id)
+            active_id = bb_hist_to_active.get(r.team_id)
+            if active_id is None:
+                continue
+            tid = str(active_id)
             dt_str = f"{r.ranking_year:04d}-{r.ranking_month:02d}-{r.ranking_date:02d}"
             bb_histories.setdefault(tid, []).append({"rank": r.rank, "points": r.points, "date": dt_str})
+            bb_latest_points_map[active_id] = r.points
             if r.rank > 0:
-                if r.team_id not in bb_career_high_map or r.rank < bb_career_high_map[r.team_id]["rank"]:
-                    bb_career_high_map[r.team_id] = {"rank": r.rank, "date": dt_str}
+                if active_id not in bb_career_high_map or r.rank < bb_career_high_map[active_id]["rank"]:
+                    bb_career_high_map[active_id] = {"rank": r.rank, "date": dt_str}
 
-        bb_teams = db.query(BasketballNationalTeam).order_by(BasketballNationalTeam.category.asc(), BasketballNationalTeam.ranking.asc()).all()
         bb_export = []
         for t in bb_teams:
             ch = bb_career_high_map.get(t.id, {})
@@ -461,6 +519,7 @@ def export_all():
                 "website": t.website,
                 "description": t.description,
                 "ranking": t.ranking,
+                "points": round(bb_latest_points_map[t.id], 2) if t.id in bb_latest_points_map and bb_latest_points_map[t.id] else None,
                 "highest_ranking": ch_rank,
                 "highest_ranking_date": ch_date,
                 "career_high_rank": ch_rank,
