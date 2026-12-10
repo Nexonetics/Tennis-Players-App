@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Clock, Info, Loader2, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { AdminAuthError, getCollegeBasketball, refreshCollegeBasketball } from '@/lib/localDataService';
 import { useSports } from '@/context/SportsContext';
-import { findRecordOddsMismatch, predictGame, type GamePrediction } from '@/lib/cbbModel';
+import { findRecordOddsMismatch, predictGame, type GamePrediction, type Side } from '@/lib/cbbModel';
 import { TeamLogo, describeLeans, formatOdds, formatSpread, teamName, type LeanItem } from '@/components/cbb/shared';
 import { PredictionPanel, AnalysisTable } from '@/components/cbb/PredictionPanel';
 import { TopLeans } from '@/components/cbb/TopLeans';
@@ -286,6 +286,32 @@ function LiveStatus({ live }: { live: CbbLiveScore }) {
   );
 }
 
+interface Upset {
+  /** live: the underdog is leading; final: the underdog won. */
+  kind: 'live' | 'final';
+  underdog: Side;
+}
+
+/** The betting favorite trailing (live) or beaten (final). Null without a market favorite or a score. */
+function findUpset(prediction: GamePrediction | null, live: CbbLiveScore | undefined): Upset | null {
+  const marketHome = prediction?.marketHomeProb ?? null;
+  if (marketHome === null || marketHome === 0.5 || !live) return null;
+  const favorite: Side = marketHome > 0.5 ? 'home' : 'away';
+  const underdog: Side = favorite === 'home' ? 'away' : 'home';
+  if (live.state === 'final') return live.winner === underdog ? { kind: 'final', underdog } : null;
+  const [dog, fav] = [live[underdog], live[favorite]];
+  return live.state === 'live' && dog !== null && fav !== null && dog > fav ? { kind: 'live', underdog } : null;
+}
+
+function UpsetBadge({ game, upset }: { game: CbbGame; upset: Upset }) {
+  const dog = teamName(game, upset.underdog);
+  return (
+    <span className="w-fit max-w-full truncate text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+      {upset.kind === 'final' ? `Upset · ${dog} beat the favorite` : `Upset alert · ${dog} leads`}
+    </span>
+  );
+}
+
 function GameCard({
   game,
   prediction,
@@ -299,6 +325,7 @@ function GameCard({
   live?: CbbLiveScore;
 }) {
   const mismatch = findRecordOddsMismatch(game);
+  const upset = findUpset(prediction, live);
   const [showPrediction, setShowPrediction] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showBooks, setShowBooks] = useState(false);
@@ -335,6 +362,7 @@ function GameCard({
               </span>
             )
           )}
+          {upset && <UpsetBadge game={game} upset={upset} />}
         </div>
         {game.consensus_total !== null && (
           <span
@@ -498,7 +526,7 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
 
 type GameFilter = 'all' | 'leans' | 'upsets';
 type GameSort = 'time' | 'confidence' | 'edge';
-type GamesTab = 'upcoming' | 'finished';
+type GamesTab = 'upcoming' | 'finished' | 'upsets';
 
 /** Finished tab: Eastern days loaded at first, and how far back "Show results from…" can go. */
 const FINISHED_INITIAL_DAYS = 2;
@@ -524,6 +552,7 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
   const tabs: [GamesTab, string][] = [
     ['upcoming', 'Upcoming & live'],
     ['finished', 'Finished'],
+    ['upsets', 'Upsets'],
   ];
 
   return (
@@ -555,8 +584,10 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
           onSortChange={setSort}
           onShowFinished={() => setGamesTab('finished')}
         />
-      ) : (
+      ) : gamesTab === 'finished' ? (
         <FinishedGames league={league} now={now} teamsById={teamsById} />
+      ) : (
+        <UpsetGames league={league} now={now} teamsById={teamsById} />
       )}
     </div>
   );
@@ -635,11 +666,13 @@ function UpcomingGames({
   };
   const strongestLean = (a: AnalysedGame) => Math.max(-1, ...a.leans.map((l) => l.strength));
   const isLive = (a: AnalysedGame) => (liveScores.get(a.game.id)?.state === 'live' ? 1 : 0);
+  const isLiveUpset = (a: AnalysedGame) => (findUpset(a.prediction, liveScores.get(a.game.id))?.kind === 'live' ? 1 : 0);
   const visible = upcoming
     .filter((a) => (filter === 'leans' ? a.leans.length > 0 : filter === 'upsets' ? a.prediction?.recordsDisagree : true))
     .sort(
       (a, b) =>
-        // Games in progress are pinned to the top, whatever the sort.
+        // Live upsets first, then other games in progress, whatever the sort.
+        isLiveUpset(b) - isLiveUpset(a) ||
         isLive(b) - isLive(a) ||
         (sort === 'confidence'
           ? (b.prediction?.pickProb ?? 0) - (a.prediction?.pickProb ?? 0)
@@ -862,6 +895,70 @@ function FinishedGames({ league, now, teamsById }: { league: CbbLeague; now: num
         >
           Show results from {formatEspnDay(days[dayCount])}
         </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Odds-board games where the betting favorite is trailing (live) or lost (final),
+ * from ESPN's scoreboard for the last FINISHED_INITIAL_DAYS Eastern days.
+ */
+function UpsetGames({ league, now, teamsById }: { league: CbbLeague; now: number; teamsById: Map<string, CbbTeam> }) {
+  const days = useMemo(() => recentEspnDays(FINISHED_INITIAL_DAYS, now), [now]);
+  const scoreboard = useCbbFinishedGames(scoreboardSlug(league.odds_sport_key), days);
+
+  const upsets = useMemo(() => {
+    const espnGames = scoreboard.flatMap((d) => d.games);
+    return league.games
+      .flatMap((game) => {
+        const live = findScore(game, espnGames) ?? undefined;
+        const prediction = predictGame(game, teamsById);
+        const upset = findUpset(prediction, live);
+        return upset && live ? [{ game, prediction, live, upset }] : [];
+      })
+      .sort((a, b) => Date.parse(b.game.commence_time) - Date.parse(a.game.commence_time));
+  }, [scoreboard, league, teamsById]);
+
+  const sections: [Upset['kind'], string][] = [
+    ['live', 'Happening now'],
+    ['final', 'Final'],
+  ];
+  const loading = scoreboard.some((d) => d.status === 'loading');
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-xs text-slate-500 font-medium">
+        Games where the betting favorite is trailing or lost, from the last {FINISHED_INITIAL_DAYS} days. Live scores
+        refresh every minute.
+      </p>
+      {upsets.length === 0 ? (
+        <div className={EMPTY_CARD_CLASS}>
+          {loading ? (
+            <p className="flex items-center justify-center gap-2 text-sm font-medium text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-pink" aria-hidden="true" />
+              Loading scores…
+            </p>
+          ) : (
+            <p className="text-slate-700 font-semibold">No upsets right now. Every favorite is leading or won.</p>
+          )}
+        </div>
+      ) : (
+        sections.map(([kind, title]) => {
+          const shown = upsets.filter((u) => u.upset.kind === kind);
+          return (
+            shown.length > 0 && (
+              <section key={kind} aria-label={title} className="flex flex-col gap-3">
+                <h2 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-1.5">
+                  {title} <span className="text-slate-400 tabular-nums">{shown.length}</span>
+                </h2>
+                {shown.map((u) => (
+                  <GameCard key={u.game.id} game={u.game} prediction={u.prediction} started live={u.live} />
+                ))}
+              </section>
+            )
+          );
+        })
       )}
     </div>
   );
