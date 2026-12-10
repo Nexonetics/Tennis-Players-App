@@ -45,6 +45,7 @@ class CbbColors {
   static const Color red100 = Color(0xFFFEE2E2);
   static const Color red50 = Color(0xFFFEF2F2);
 
+  static const Color teal700 = Color(0xFF0F766E);
   static const Color teal500 = Color(0xFF14B8A6);
 }
 
@@ -162,14 +163,16 @@ class CbbTeamLogo extends StatelessWidget {
       return fallback;
     }
 
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CachedNetworkImage(
-        imageUrl: url,
-        fit: BoxFit.contain,
-        placeholder: (_, __) => fallback,
-        errorWidget: (_, __, ___) => fallback,
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.contain,
+          placeholder: (_, __) => fallback,
+          errorWidget: (_, __, ___) => fallback,
+        ),
       ),
     );
   }

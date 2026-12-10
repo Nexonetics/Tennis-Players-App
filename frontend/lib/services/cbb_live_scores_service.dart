@@ -6,6 +6,7 @@ library;
 
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import '../models/college_basketball.dart';
 
 const String _espnScoreboardBase =
@@ -46,9 +47,26 @@ class CbbLiveScore {
   }
 }
 
+class EspnCbbTeam {
+  final String name;
+  final String shortName;
+  final String? logo;
+  final String? record;
+
+  const EspnCbbTeam({
+    this.name = '',
+    this.shortName = '',
+    this.logo,
+    this.record,
+  });
+}
+
 class EspnCbbGame {
+  final String id;
   final String homeId;
   final String awayId;
+  final EspnCbbTeam homeTeam;
+  final EspnCbbTeam awayTeam;
   final String startsAt;
   final bool isPre;
   final CbbLiveState state;
@@ -58,8 +76,11 @@ class EspnCbbGame {
   final CbbSide? winner;
 
   const EspnCbbGame({
+    this.id = '',
     required this.homeId,
     required this.awayId,
+    this.homeTeam = const EspnCbbTeam(),
+    this.awayTeam = const EspnCbbTeam(),
     required this.startsAt,
     required this.isPre,
     required this.state,
@@ -93,15 +114,38 @@ DateTime toEasternTime(DateTime time) {
   return utc.add(Duration(hours: isEdt ? -4 : -5));
 }
 
+String _formatYyyyMmDd(DateTime d) {
+  final y = d.year.toString().padLeft(4, '0');
+  final m = d.month.toString().padLeft(2, '0');
+  final day = d.day.toString().padLeft(2, '0');
+  return '$y$m$day';
+}
+
 /// Formats an ISO-8601 timestamp into ESPN's US Eastern `YYYYMMDD` `dates` key.
 String espnDay(String iso) {
   final parsed = DateTime.tryParse(iso);
   if (parsed == null) return '';
-  final eastern = toEasternTime(parsed);
-  final y = eastern.year.toString().padLeft(4, '0');
-  final m = eastern.month.toString().padLeft(2, '0');
-  final d = eastern.day.toString().padLeft(2, '0');
-  return '$y$m$d';
+  return _formatYyyyMmDd(toEasternTime(parsed));
+}
+
+/// Returns the last [count] US Eastern calendar dates as `YYYYMMDD`, newest first.
+List<String> recentEspnDays(int count, [DateTime? now]) {
+  if (count <= 0) return const [];
+  final eastern = toEasternTime(now ?? DateTime.now());
+  return List.generate(count, (i) {
+    final date = DateTime.utc(eastern.year, eastern.month, eastern.day - i);
+    return _formatYyyyMmDd(date);
+  });
+}
+
+/// Formats an ESPN `YYYYMMDD` key for display (e.g. `Sun, Dec 6`).
+String formatEspnDay(String day) {
+  if (day.length != 8) return day;
+  final y = int.tryParse(day.substring(0, 4));
+  final m = int.tryParse(day.substring(4, 6));
+  final d = int.tryParse(day.substring(6, 8));
+  if (y == null || m == null || d == null) return day;
+  return DateFormat('EEE, MMM d').format(DateTime.utc(y, m, d));
 }
 
 int? _parseScore(Object? raw) {
@@ -117,6 +161,38 @@ Map<String, dynamic>? _asMap(Object? raw) {
   if (raw is Map<String, dynamic>) return raw;
   if (raw is Map) return Map<String, dynamic>.from(raw);
   return null;
+}
+
+EspnCbbTeam _parseEspnTeam(Map<String, dynamic>? comp) {
+  final team = _asMap(comp?['team']);
+  final displayName = team?['displayName']?.toString().trim() ?? '';
+  final shortDisplayName = team?['shortDisplayName']?.toString().trim() ?? '';
+  final teamName = team?['name']?.toString().trim() ?? '';
+  final logoRaw = team?['logo']?.toString().trim();
+  String? record;
+  final records = comp?['records'];
+  if (records is List) {
+    for (final rawRec in records) {
+      final rec = _asMap(rawRec);
+      if (rec?['type'] == 'total') {
+        final summary = rec?['summary']?.toString().trim();
+        if (summary != null && summary.isNotEmpty) {
+          record = summary;
+        }
+        break;
+      }
+    }
+  }
+  return EspnCbbTeam(
+    name: displayName.isNotEmpty
+        ? displayName
+        : (shortDisplayName.isNotEmpty ? shortDisplayName : teamName),
+    shortName: shortDisplayName.isNotEmpty
+        ? shortDisplayName
+        : (teamName.isNotEmpty ? teamName : displayName),
+    logo: (logoRaw != null && logoRaw.isNotEmpty) ? logoRaw : null,
+    record: record,
+  );
 }
 
 List<EspnCbbGame> parseEspnScoreboardEvents(Map<String, dynamic> data) {
@@ -171,11 +247,18 @@ List<EspnCbbGame> parseEspnScoreboardEvents(Map<String, dynamic> data) {
     final CbbSide? winner =
         homeWinner ? CbbSide.home : (awayWinner ? CbbSide.away : null);
 
+    final startsAt = comp['date']?.toString() ?? event['date']?.toString() ?? '';
+    final rawId = event['id']?.toString().trim() ?? '';
+    final id = rawId.isNotEmpty ? rawId : '$awayId-$homeId-$startsAt';
+
     out.add(
       EspnCbbGame(
+        id: id,
         homeId: homeId,
         awayId: awayId,
-        startsAt: comp['date']?.toString() ?? event['date']?.toString() ?? '',
+        homeTeam: _parseEspnTeam(home),
+        awayTeam: _parseEspnTeam(away),
+        startsAt: startsAt,
         isPre: isPre,
         state: state,
         status: statusType?['shortDetail']?.toString() ?? '',
@@ -188,9 +271,9 @@ List<EspnCbbGame> parseEspnScoreboardEvents(Map<String, dynamic> data) {
   return out;
 }
 
-/// Matches an odds game to an ESPN scoreboard entry, swapping sides back if
-/// ESPN and the sportsbooks reversed home/away (e.g. neutral-site games).
-CbbLiveScore? findCbbScore(CbbGame game, List<EspnCbbGame> espnGames) {
+/// Finds the ESPN scoreboard entry corresponding to an odds-board [game],
+/// tolerating reversed home/away sides (e.g. neutral-site matchups).
+EspnCbbGame? findEspnGame(CbbGame game, List<EspnCbbGame> espnGames) {
   final homeId = game.home.teamId;
   final awayId = game.away.teamId;
   if (homeId == null || awayId == null) return null;
@@ -206,22 +289,31 @@ CbbLiveScore? findCbbScore(CbbGame game, List<EspnCbbGame> espnGames) {
     final espnStart = DateTime.tryParse(e.startsAt)?.toUtc();
     if (espnStart == null) continue;
     if (espnStart.difference(tipoff).abs() > _maxTipoffDrift) continue;
-    if (e.isPre) return null;
-
-    CbbSide? flip(CbbSide? side) {
-      if (side == null) return null;
-      return side == CbbSide.home ? CbbSide.away : CbbSide.home;
-    }
-
-    return CbbLiveScore(
-      state: e.state,
-      status: e.status,
-      home: sameWay ? e.home : e.away,
-      away: sameWay ? e.away : e.home,
-      winner: sameWay ? e.winner : flip(e.winner),
-    );
+    return e;
   }
   return null;
+}
+
+/// Matches an odds game to an ESPN scoreboard entry, swapping sides back if
+/// ESPN and the sportsbooks reversed home/away (e.g. neutral-site games).
+CbbLiveScore? findCbbScore(CbbGame game, List<EspnCbbGame> espnGames) {
+  final e = findEspnGame(game, espnGames);
+  if (e == null || e.isPre) return null;
+
+  final sameWay = e.homeId == game.home.teamId && e.awayId == game.away.teamId;
+
+  CbbSide? flip(CbbSide? side) {
+    if (side == null) return null;
+    return side == CbbSide.home ? CbbSide.away : CbbSide.home;
+  }
+
+  return CbbLiveScore(
+    state: e.state,
+    status: e.status,
+    home: sameWay ? e.home : e.away,
+    away: sameWay ? e.away : e.home,
+    winner: sameWay ? e.winner : flip(e.winner),
+  );
 }
 
 class CbbLiveScoresService {

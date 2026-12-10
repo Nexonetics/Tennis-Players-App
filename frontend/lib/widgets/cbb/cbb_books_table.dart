@@ -11,12 +11,27 @@ import 'cbb_shared_widgets.dart';
 
 class CbbBooksTable extends StatelessWidget {
   final CbbGame game;
+  final bool muted;
 
-  const CbbBooksTable({super.key, required this.game});
+  const CbbBooksTable({
+    super.key,
+    required this.game,
+    this.muted = false,
+  });
 
   static const double _stickyColWidth = 116;
   static const double _headerHeight = 34;
   static const double _rowHeight = 40;
+
+  String _mlSemanticLabel(double? price, double? best, double? worst) {
+    final formatted = formatOdds(price);
+    if (price == null || best == null || worst == null || best == worst) {
+      return formatted;
+    }
+    if (price == best) return '$formatted, best price';
+    if (price == worst) return '$formatted, worst price';
+    return formatted;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +83,9 @@ class CbbBooksTable extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LayoutBuilder(
+        _MutedTableWrapper(
+          muted: muted,
+          child: LayoutBuilder(
           builder: (context, constraints) {
             const minRightWidth = 470.0;
             final availableRight =
@@ -187,6 +204,11 @@ class CbbBooksTable extends StatelessWidget {
                                     width: mlW,
                                     child: Text(
                                       formatOdds(b.moneyline?.away),
+                                      semanticsLabel: _mlSemanticLabel(
+                                        b.moneyline?.away,
+                                        bestAway,
+                                        worstAway,
+                                      ),
                                       style: mlStyle(
                                         b.moneyline?.away,
                                         bestAway,
@@ -198,6 +220,11 @@ class CbbBooksTable extends StatelessWidget {
                                     width: mlW,
                                     child: Text(
                                       formatOdds(b.moneyline?.home),
+                                      semanticsLabel: _mlSemanticLabel(
+                                        b.moneyline?.home,
+                                        bestHome,
+                                        worstHome,
+                                      ),
                                       style: mlStyle(
                                         b.moneyline?.home,
                                         bestHome,
@@ -262,32 +289,68 @@ class CbbBooksTable extends StatelessWidget {
             );
           },
         ),
-        const SizedBox(height: 8),
-        const Text.rich(
-          TextSpan(
-            style: TextStyle(fontSize: 11, color: CbbColors.slate400),
-            children: [
-              TextSpan(text: 'Moneyline: '),
-              TextSpan(
-                text: 'green',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: CbbColors.emerald700,
-                ),
-              ),
-              TextSpan(text: ' = best price for that team, '),
-              TextSpan(
-                text: 'red',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: CbbColors.rose600,
-                ),
-              ),
-              TextSpan(text: ' = worst. Always take the best number available.'),
-            ],
-          ),
         ),
+        const SizedBox(height: 8),
+        if (muted)
+          const Text(
+            'Pre-game prices. The game has started, so these lines can no longer be bet.',
+            style: TextStyle(fontSize: 11, color: CbbColors.slate500),
+          )
+        else
+          const Text.rich(
+            TextSpan(
+              style: TextStyle(fontSize: 11, color: CbbColors.slate500),
+              children: [
+                TextSpan(text: 'Moneyline: '),
+                TextSpan(
+                  text: 'green',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: CbbColors.emerald700,
+                  ),
+                ),
+                TextSpan(text: ' = best price for that team, '),
+                TextSpan(
+                  text: 'red',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: CbbColors.rose600,
+                  ),
+                ),
+                TextSpan(text: ' = worst. Always take the best number available.'),
+              ],
+            ),
+          ),
       ],
+    );
+  }
+}
+
+class _MutedTableWrapper extends StatelessWidget {
+  final bool muted;
+  final Widget child;
+
+  const _MutedTableWrapper({
+    required this.muted,
+    required this.child,
+  });
+
+  static const List<double> _grayscaleMatrix = <double>[
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0,      0,      0,      1, 0,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    if (!muted) return child;
+    return Opacity(
+      opacity: 0.55,
+      child: ColorFiltered(
+        colorFilter: const ColorFilter.matrix(_grayscaleMatrix),
+        child: child,
+      ),
     );
   }
 }
@@ -313,7 +376,7 @@ class _HeaderCell extends StatelessWidget {
             fontSize: 10,
             fontWeight: FontWeight.bold,
             letterSpacing: 0.4,
-            color: CbbColors.slate400,
+            color: CbbColors.slate500,
           ),
         ),
       ),

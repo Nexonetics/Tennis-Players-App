@@ -47,6 +47,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
     final scored =
         live != null && live.state != CbbLiveState.off ? live : null;
     final isLive = live?.state == CbbLiveState.live;
+    final linesMuted = widget.started || live != null;
 
     return CbbCard(
       isLive: isLive,
@@ -113,23 +114,32 @@ class _CbbGameCardState extends State<CbbGameCard> {
               ),
               if (game.consensusTotal != null) ...[
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: CbbColors.slate50,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: CbbColors.slate200),
-                  ),
-                  child: Text(
-                    'O/U ${formatNumberCompact(game.consensusTotal!)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: CbbColors.slate700,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                Tooltip(
+                  message: linesMuted
+                      ? 'Pre-game total'
+                      : 'Consensus over/under total',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: CbbColors.slate50,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: CbbColors.slate200),
+                    ),
+                    child: Text(
+                      'O/U ${formatNumberCompact(game.consensusTotal!)}',
+                      semanticsLabel:
+                          '${linesMuted ? 'Pre-game over under' : 'Over under'} ${formatNumberCompact(game.consensusTotal!)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: linesMuted
+                            ? CbbColors.slate500
+                            : CbbColors.slate700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
@@ -157,7 +167,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.6,
-                            color: CbbColors.slate400,
+                            color: CbbColors.slate500,
                           ),
                         ),
                       ),
@@ -171,7 +181,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.6,
-                              color: CbbColors.slate400,
+                              color: CbbColors.slate500,
                             ),
                           ),
                         ),
@@ -184,7 +194,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.6,
-                            color: CbbColors.slate400,
+                            color: CbbColors.slate500,
                           ),
                         ),
                       ),
@@ -197,7 +207,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.6,
-                            color: CbbColors.slate400,
+                            color: CbbColors.slate500,
                           ),
                         ),
                       ),
@@ -211,6 +221,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                     moneyline: game.bestMoneyline.away,
                     mismatch: mismatch != null,
                     live: scored,
+                    muted: linesMuted,
                     compact: compact,
                     scoreWidth: scoreW,
                     spreadWidth: spreadW,
@@ -224,6 +235,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                     moneyline: game.bestMoneyline.home,
                     mismatch: mismatch != null,
                     live: scored,
+                    muted: linesMuted,
                     compact: compact,
                     scoreWidth: scoreW,
                     spreadWidth: spreadW,
@@ -323,7 +335,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
             const SizedBox(height: 12),
             const Divider(height: 1, color: CbbColors.slate100),
             const SizedBox(height: 12),
-            CbbBooksTable(game: game),
+            CbbBooksTable(game: game, muted: linesMuted),
           ],
         ],
       ),
@@ -347,6 +359,7 @@ class _TeamRow extends StatelessWidget {
   final CbbPriceQuote? moneyline;
   final bool mismatch;
   final CbbLiveScore? live;
+  final bool muted;
   final bool compact;
   final double scoreWidth;
   final double spreadWidth;
@@ -359,6 +372,7 @@ class _TeamRow extends StatelessWidget {
     required this.moneyline,
     required this.mismatch,
     required this.live,
+    this.muted = false,
     required this.compact,
     required this.scoreWidth,
     required this.spreadWidth,
@@ -474,7 +488,7 @@ class _TeamRow extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
-                            color: CbbColors.amber600,
+                            color: CbbColors.amber700,
                           ),
                         ),
                     ],
@@ -491,49 +505,62 @@ class _TeamRow extends StatelessWidget {
                   score: score,
                   color: _scoreColor(live!, venue),
                   flash: live!.changed,
+                  statusLabel: _scoreStatusLabel(live!, venue),
                 ),
               ),
             ),
           SizedBox(
             width: spreadWidth,
-            child: Text(
-              formatSpread(spread),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: CbbColors.slate900,
-                fontFeatures: [FontFeature.tabularFigures()],
+            child: _wrapMutedTooltip(
+              'Pre-game spread',
+              Text(
+                formatSpread(spread),
+                textAlign: TextAlign.center,
+                semanticsLabel: muted
+                    ? '${formatSpread(spread)}, pre-game spread'
+                    : null,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: muted ? CbbColors.slate500 : CbbColors.slate900,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
           SizedBox(
             width: mlWidth,
-            child: Column(
-              children: [
-                Text(
-                  formatOdds(moneyline?.price),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: CbbColors.slate900,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-                if (moneyline != null)
+            child: _wrapMutedTooltip(
+              'Pre-game moneyline',
+              Column(
+                children: [
                   Text(
-                    moneyline!.book,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    formatOdds(moneyline?.price),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: CbbColors.slate400,
+                    semanticsLabel: muted
+                        ? '${formatOdds(moneyline?.price)}, pre-game moneyline'
+                        : null,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: muted ? CbbColors.slate500 : CbbColors.slate900,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-              ],
+                  if (moneyline != null)
+                    Text(
+                      moneyline!.book,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w500,
+                        color: CbbColors.slate500,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -541,10 +568,23 @@ class _TeamRow extends StatelessWidget {
     );
   }
 
+  Widget _wrapMutedTooltip(String message, Widget child) =>
+      muted ? Tooltip(message: message, child: child) : child;
+
+  String? _scoreStatusLabel(CbbLiveScore liveScore, CbbSide side) {
+    if (liveScore.state == CbbLiveState.finalState) {
+      if (liveScore.winner == side) return 'winner';
+      return null;
+    }
+    final mine = liveScore.scoreFor(side) ?? 0;
+    final theirs = liveScore.scoreFor(otherSide(side)) ?? 0;
+    return mine > theirs ? 'leading' : null;
+  }
+
   Color _scoreColor(CbbLiveScore score, CbbSide side) {
     if (score.state == CbbLiveState.finalState) {
       if (score.winner == null) return CbbColors.slate900;
-      return score.winner == side ? CbbColors.slate900 : CbbColors.slate400;
+      return score.winner == side ? CbbColors.slate900 : CbbColors.slate500;
     }
     final mine = score.scoreFor(side) ?? 0;
     final theirs = score.scoreFor(otherSide(side)) ?? 0;
@@ -556,17 +596,22 @@ class _ScoreCell extends StatelessWidget {
   final int? score;
   final Color color;
   final bool flash;
+  final String? statusLabel;
 
   const _ScoreCell({
     required this.score,
     required this.color,
     required this.flash,
+    this.statusLabel,
   });
 
   @override
   Widget build(BuildContext context) {
+    final scoreText = score?.toString() ?? '–';
     final text = Text(
-      score?.toString() ?? '–',
+      scoreText,
+      semanticsLabel:
+          statusLabel != null && score != null ? '$scoreText, $statusLabel' : null,
       style: TextStyle(
         fontSize: 17,
         fontWeight: FontWeight.w800,
@@ -575,7 +620,7 @@ class _ScoreCell extends StatelessWidget {
       ),
     );
 
-    if (!flash) return text;
+    if (!flash || MediaQuery.disableAnimationsOf(context)) return text;
 
     return TweenAnimationBuilder<double>(
       key: ValueKey('flash-$score'),
@@ -616,8 +661,8 @@ class _LiveStatusBadgeState extends State<_LiveStatusBadge>
   AnimationController? _pulse;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncAnimation();
   }
 
@@ -630,7 +675,8 @@ class _LiveStatusBadgeState extends State<_LiveStatusBadge>
   }
 
   void _syncAnimation() {
-    if (widget.live.state == CbbLiveState.live) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (widget.live.state == CbbLiveState.live && !reduceMotion) {
       _pulse ??= AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 1200),
@@ -730,7 +776,7 @@ class _LiveStatusBadgeState extends State<_LiveStatusBadge>
             fontSize: 10,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.4,
-            color: CbbColors.slate400,
+            color: CbbColors.slate500,
           ),
         ),
       ],
@@ -751,33 +797,45 @@ class _ExpandToggleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: CbbColors.pink,
-              ),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      label: label,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: CbbColors.pink,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                AnimatedRotation(
+                  turns: expanded ? 0.5 : 0.0,
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  child: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: CbbColors.pink,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 2),
-            AnimatedRotation(
-              turns: expanded ? 0.5 : 0.0,
-              duration: const Duration(milliseconds: 180),
-              child: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 16,
-                color: CbbColors.pink,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

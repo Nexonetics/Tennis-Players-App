@@ -36,13 +36,16 @@ class CbbTopLeansSection extends StatelessWidget {
             children: [
               const Icon(Icons.auto_awesome, color: CbbColors.pink, size: 18),
               const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  "Today's betting leans",
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: CbbColors.slate900,
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: const Text(
+                    "Today's betting leans",
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: CbbColors.slate900,
+                    ),
                   ),
                 ),
               ),
@@ -144,7 +147,7 @@ class CbbTopLeansSection extends StatelessWidget {
               'Showing the ${shown.length} strongest. Every lean is also shown on its game below.',
               style: const TextStyle(
                 fontSize: 11,
-                color: CbbColors.slate400,
+                color: CbbColors.slate500,
               ),
             ),
           ],
@@ -235,10 +238,12 @@ class _LeanTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 14,
-                    color: CbbColors.emerald700,
+                  const ExcludeSemantics(
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 14,
+                      color: CbbColors.emerald700,
+                    ),
                   ),
                 ],
               ),

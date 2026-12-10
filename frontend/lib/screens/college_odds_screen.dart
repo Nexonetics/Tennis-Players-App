@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/college_basketball.dart';
 import '../providers/college_basketball_provider.dart';
+import '../widgets/cbb/cbb_finished_games_view.dart';
 import '../widgets/cbb/cbb_game_card.dart';
 import '../widgets/cbb/cbb_shared_widgets.dart';
 import '../widgets/cbb/cbb_standings_view.dart';
@@ -176,14 +177,17 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                   ),
                   if (provider.refreshNotice != null) ...[
                     const SizedBox(height: 8),
-                    Text(
-                      provider.refreshNotice!.text,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: provider.refreshNotice!.ok
-                            ? CbbColors.emerald700
-                            : CbbColors.rose700,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        provider.refreshNotice!.text,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: provider.refreshNotice!.ok
+                              ? CbbColors.emerald700
+                              : CbbColors.rose700,
+                        ),
                       ),
                     ),
                   ],
@@ -206,7 +210,7 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: CbbColors.slate500,
+                        color: CbbColors.slate600,
                       ),
                     ),
                   ],
@@ -272,7 +276,7 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
-                            color: CbbColors.slate500,
+                            color: CbbColors.slate600,
                           ),
                         ),
                       Text(
@@ -280,7 +284,7 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
-                          color: CbbColors.slate500,
+                          color: CbbColors.slate600,
                         ),
                       ),
                     ],
@@ -320,8 +324,34 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
     CollegeBasketballProvider provider,
     CbbLeague league,
   ) {
+    final subTabBarSliver = SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      sliver: SliverToBoxAdapter(
+        child: _GamesSubTabBar(
+          value: provider.gamesSubTab,
+          onChanged: provider.setGamesSubTab,
+        ),
+      ),
+    );
+
+    if (provider.gamesSubTab == CbbGamesSubTab.finished) {
+      return [
+        subTabBarSliver,
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: CbbFinishedGamesView(
+              key: ValueKey('finished-${league.oddsSportKey}'),
+              provider: provider,
+            ),
+          ),
+        ),
+      ];
+    }
+
     if (league.oddsStatus == CbbOddsStatus.inactive) {
       return [
+        subTabBarSliver,
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverToBoxAdapter(
@@ -349,17 +379,38 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                     ),
                   ),
                   const SizedBox(height: 14),
-                  OutlinedButton(
-                    onPressed: () => provider.setTab(CbbTab.teams),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: CbbColors.pinkDark,
-                      side: const BorderSide(color: CbbColors.pinkBorder),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const Text(
-                      'View Team Records',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => provider.setTab(CbbTab.teams),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          foregroundColor: CbbColors.pinkDark,
+                          side: const BorderSide(color: CbbColors.pinkBorder),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'View Team Records',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: provider.showFinishedGames,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          foregroundColor: CbbColors.slate700,
+                          side: const BorderSide(color: CbbColors.slate200),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'See finished games →',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -369,9 +420,11 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
       ];
     }
 
-    final analysed = provider.analysedGames;
-    if (analysed.isEmpty) {
+    final upcoming = provider.upcomingGames;
+    final finishedCount = provider.finishedBoardCount;
+    if (upcoming.isEmpty) {
       return [
+        subTabBarSliver,
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverToBoxAdapter(
@@ -379,10 +432,12 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
               padding: const EdgeInsets.all(28),
               child: Column(
                 children: [
-                  const Text(
-                    'No upcoming games in the latest odds pull.',
+                  Text(
+                    finishedCount > 0
+                        ? 'All $finishedCount ${finishedCount == 1 ? 'game has' : 'games have'} finished.'
+                        : 'No upcoming games in the latest odds pull.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: CbbColors.slate700,
@@ -390,11 +445,27 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Odds last pulled ${provider.timeAgo(league.oddsUpdatedAt)}.',
+                    finishedCount > 0
+                        ? 'Full scores and records are on the Finished tab.'
+                        : 'Odds last pulled ${provider.timeAgo(league.oddsUpdatedAt)}.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 13,
                       color: CbbColors.slate500,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton(
+                    onPressed: provider.showFinishedGames,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: CbbColors.pinkDark,
+                      side: const BorderSide(color: CbbColors.pinkBorder),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text(
+                      'See finished games →',
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
@@ -409,6 +480,7 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
     final counts = provider.filterCounts;
 
     return [
+      subTabBarSliver,
       SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         sliver: SliverToBoxAdapter(
@@ -424,6 +496,13 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
               ),
               const SizedBox(height: 14),
               _FiltersAndSortBar(provider: provider, counts: counts),
+              if (finishedCount > 0) ...[
+                const SizedBox(height: 10),
+                _FinishedMovedBanner(
+                  count: finishedCount,
+                  onTap: provider.showFinishedGames,
+                ),
+              ],
               const SizedBox(height: 12),
             ],
           ),
@@ -627,6 +706,139 @@ class _TopControlBar extends StatelessWidget {
   }
 }
 
+class _GamesSubTabBar extends StatelessWidget {
+  final CbbGamesSubTab value;
+  final ValueChanged<CbbGamesSubTab> onChanged;
+
+  const _GamesSubTabBar({
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const items = [
+      (value: CbbGamesSubTab.upcoming, label: 'Upcoming & live'),
+      (value: CbbGamesSubTab.finished, label: 'Finished'),
+    ];
+
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: CbbColors.slate200),
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: items.map((opt) {
+            final selected = value == opt.value;
+            return Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Semantics(
+                button: true,
+                selected: selected,
+                label: opt.label,
+                excludeSemantics: true,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => onChanged(opt.value),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(8),
+                    ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: selected
+                                  ? CbbColors.slate900
+                                  : Colors.transparent,
+                              width: 2.5,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          opt.label,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: selected
+                                ? CbbColors.slate900
+                                : CbbColors.slate600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class _FinishedMovedBanner extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+
+  const _FinishedMovedBanner({
+    required this.count,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final noun = count == 1 ? 'game' : 'games';
+    final label = '$count finished $noun moved to the Finished tab →';
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        color: CbbColors.slate50,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: CbbColors.slate200),
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: CbbColors.rose700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SegmentedPill<T> extends StatelessWidget {
   final T value;
   final Color selectedBg;
@@ -644,6 +856,7 @@ class _SegmentedPill<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -659,26 +872,41 @@ class _SegmentedPill<T> extends StatelessWidget {
             button: true,
             selected: selected,
             label: opt.label,
-            child: GestureDetector(
-              onTap: () => onChanged(opt.value),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: selected ? selectedBg : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Center(
-                  widthFactor: expandItems ? null : 1.0,
-                  child: Text(
-                    opt.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: selected ? Colors.white : CbbColors.slate600,
+            excludeSemantics: true,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => onChanged(opt.value),
+                borderRadius: BorderRadius.circular(999),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  child: AnimatedContainer(
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? selectedBg : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Center(
+                      widthFactor: expandItems ? null : 1.0,
+                      child: Text(
+                        opt.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: selected ? Colors.white : CbbColors.slate600,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -708,6 +936,7 @@ class _FetchOddsButton extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         backgroundColor: Colors.white,
         foregroundColor: CbbColors.pinkDark,
+        minimumSize: const Size(48, 48),
         side: const BorderSide(color: CbbColors.pinkBorder),
         shape: const StadiumBorder(),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -758,12 +987,14 @@ class _OddsFreshnessBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(
-              stale ? Icons.warning_amber_rounded : Icons.access_time_rounded,
-              size: 16,
-              color: stale ? CbbColors.amber600 : CbbColors.slate400,
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                stale ? Icons.warning_amber_rounded : Icons.access_time_rounded,
+                size: 16,
+                color: stale ? CbbColors.amber700 : CbbColors.slate500,
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -811,6 +1042,7 @@ class _FiltersAndSortBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final chips = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
@@ -823,45 +1055,64 @@ class _FiltersAndSortBar extends StatelessWidget {
               button: true,
               selected: selected,
               label: '${f.label} ($count)',
-              child: GestureDetector(
-                onTap: () => provider.setFilter(f),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? CbbColors.slate900 : Colors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color:
-                          selected ? Colors.transparent : CbbColors.slate200,
+              excludeSemantics: true,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => provider.setFilter(f),
+                  borderRadius: BorderRadius.circular(999),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
-                  ),
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${f.label} ',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: selected ? Colors.white : CbbColors.slate600,
-                          ),
+                    child: AnimatedContainer(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected ? CbbColors.slate900 : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: selected
+                              ? Colors.transparent
+                              : CbbColors.slate200,
                         ),
+                      ),
+                      child: Text.rich(
                         TextSpan(
-                          text: '$count',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: selected
-                                ? Colors.white.withValues(alpha: 0.65)
-                                : CbbColors.slate400,
-                          ),
+                          children: [
+                            TextSpan(
+                              text: '${f.label} ',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: selected
+                                    ? Colors.white
+                                    : CbbColors.slate600,
+                              ),
+                            ),
+                            TextSpan(
+                              text: '$count',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                color: selected
+                                    ? Colors.white.withValues(alpha: 0.85)
+                                    : CbbColors.slate500,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -884,34 +1135,37 @@ class _FiltersAndSortBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: CbbColors.slate200),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<CbbGameSort>(
-              value: provider.sort,
-              isDense: true,
-              borderRadius: BorderRadius.circular(12),
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: CbbColors.slate900,
+        Semantics(
+          label: 'Sort games by',
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: CbbColors.slate200),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<CbbGameSort>(
+                value: provider.sort,
+                borderRadius: BorderRadius.circular(12),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: CbbColors.slate900,
+                ),
+                items: CbbGameSort.values
+                    .map(
+                      (s) => DropdownMenuItem<CbbGameSort>(
+                        value: s,
+                        child: Text(s.label),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (next) {
+                  if (next != null) provider.setSort(next);
+                },
               ),
-              items: CbbGameSort.values
-                  .map(
-                    (s) => DropdownMenuItem<CbbGameSort>(
-                      value: s,
-                      child: Text(s.label),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (next) {
-                if (next != null) provider.setSort(next);
-              },
             ),
           ),
         ),
@@ -953,12 +1207,14 @@ class _FooterDisclaimer extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 1),
-          child: Icon(
-            Icons.info_outline_rounded,
-            size: 14,
-            color: CbbColors.slate400,
+        const ExcludeSemantics(
+          child: Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 14,
+              color: CbbColors.slate600,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -967,7 +1223,7 @@ class _FooterDisclaimer extends StatelessWidget {
             "Odds are a once-a-day snapshot from $oddsSrc and move quickly — confirm the line with the sportsbook before betting. Predictions start from the sportsbooks' average win probability (vig removed) and adjust it with a season-records model (scoring margin, win–loss and home/road records, current streak, home court); a lean is shown only when that estimate beats the best available price. These are estimates, not guarantees or betting advice — please bet responsibly. Records from $recordsSrc.",
             style: const TextStyle(
               fontSize: 11,
-              color: CbbColors.slate400,
+              color: CbbColors.slate600,
               height: 1.45,
             ),
           ),

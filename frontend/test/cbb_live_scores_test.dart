@@ -84,19 +84,36 @@ void main() {
                     'homeAway': 'home',
                     'score': '70',
                     'winner': false,
-                    'team': {'id': '99'},
+                    'team': {
+                      'id': '99',
+                      'displayName': 'Florida Gators',
+                      'shortDisplayName': 'Florida',
+                      'logo': 'https://example.com/florida.png',
+                    },
+                    'records': [
+                      {'type': 'home', 'summary': '5-1'},
+                      {'type': 'total', 'summary': '7-3'},
+                    ],
                   },
                   {
                     'homeAway': 'away',
                     'score': '82',
                     'winner': true,
-                    'team': {'id': '88'},
+                    'team': {
+                      'id': '88',
+                      'displayName': 'Auburn Tigers',
+                      'shortDisplayName': 'Auburn',
+                    },
+                    'records': [
+                      {'type': 'total', 'summary': '9-1'},
+                    ],
                   },
                 ],
               },
             ],
           },
           {
+            'id': 'evt-pre',
             'date': '2026-12-02T02:00Z',
             'status': {
               'type': {'state': 'pre', 'completed': false, 'shortDetail': ''},
@@ -108,12 +125,12 @@ void main() {
                   {
                     'homeAway': 'home',
                     'score': '0',
-                    'team': {'id': '300'},
+                    'team': {'id': '300', 'shortDisplayName': 'Team A'},
                   },
                   {
                     'homeAway': 'away',
                     'score': '0',
-                    'team': {'id': '301'},
+                    'team': {'id': '301', 'shortDisplayName': 'Team B'},
                   },
                 ],
               },
@@ -123,6 +140,12 @@ void main() {
       });
 
       expect(events, hasLength(3));
+      expect(events[1].homeTeam.name, 'Florida Gators');
+      expect(events[1].homeTeam.shortName, 'Florida');
+      expect(events[1].homeTeam.logo, 'https://example.com/florida.png');
+      expect(events[1].homeTeam.record, '7-3');
+      expect(events[1].awayTeam.record, '9-1');
+      expect(events[2].id, 'evt-pre');
 
       final liveScore = findCbbScore(
         _game(commenceTime: '2026-12-02T00:00:00Z', homeId: '2132', awayId: '61'),
@@ -150,7 +173,21 @@ void main() {
       expect(reversedScore.away, 70);
       expect(reversedScore.winner, CbbSide.home);
 
-      // Pre-game returns null
+      // findEspnGame returns pre-game matches even though findCbbScore ignores them
+      final preGame = findEspnGame(
+        _game(
+          id: 'g3',
+          commenceTime: '2026-12-02T02:00:00Z',
+          homeId: '300',
+          awayId: '301',
+        ),
+        events,
+      );
+      expect(preGame, isNotNull);
+      expect(preGame!.id, 'evt-pre');
+      expect(preGame.isPre, isTrue);
+
+      // Pre-game returns null from findCbbScore
       expect(
         findCbbScore(
           _game(
@@ -177,6 +214,20 @@ void main() {
         ),
         isNull,
       );
+    });
+  });
+
+  group('recentEspnDays & formatEspnDay', () {
+    test('generates US Eastern dates across month boundary', () {
+      // Dec 2 03:00 UTC = Dec 1 22:00 EST -> starts at 20261201, steps back to Nov 30
+      final days = recentEspnDays(3, DateTime.utc(2026, 12, 2, 3, 0));
+      expect(days, ['20261201', '20261130', '20261129']);
+    });
+
+    test('formats YYYYMMDD strings for display without local TZ shift', () {
+      expect(formatEspnDay('20261206'), 'Sun, Dec 6');
+      expect(formatEspnDay('20261201'), 'Tue, Dec 1');
+      expect(formatEspnDay('invalid'), 'invalid');
     });
   });
 }

@@ -56,16 +56,18 @@ class CbbPredictionPanel extends StatelessWidget {
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.7,
-                        color: CbbColors.slate400,
+                        color: CbbColors.slate500,
                       ),
                     ),
                     const SizedBox(height: 3),
                     Row(
                       children: [
-                        const Icon(
-                          Icons.emoji_events_rounded,
-                          size: 16,
-                          color: Color(0xFFF59E0B),
+                        const ExcludeSemantics(
+                          child: Icon(
+                            Icons.emoji_events_rounded,
+                            size: 16,
+                            color: Color(0xFFB45309),
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -106,7 +108,7 @@ class CbbPredictionPanel extends StatelessWidget {
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.6,
-                      color: CbbColors.slate400,
+                      color: CbbColors.slate500,
                     ),
                   ),
                 ],
@@ -117,6 +119,7 @@ class CbbPredictionPanel extends StatelessWidget {
 
           // Win-probability bar
           Semantics(
+            excludeSemantics: true,
             label:
                 'Win chance: $away ${formatPct(p.awayWinProb)}, $home ${formatPct(p.homeWinProb)}',
             child: Column(
@@ -459,7 +462,7 @@ class CbbAnalysisTable extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    color: CbbColors.slate300,
+                    color: CbbColors.slate500,
                   ),
                 ),
               ),
@@ -510,7 +513,7 @@ class CbbAnalysisTable extends StatelessWidget {
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: CbbColors.teal500,
+                      color: CbbColors.teal700,
                     ),
                   ),
                 ),
@@ -555,7 +558,7 @@ class CbbAnalysisTable extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: CbbColors.teal500,
+                    color: CbbColors.teal700,
                   ),
                 ),
               ),
@@ -573,7 +576,7 @@ class CbbAnalysisTable extends StatelessWidget {
           _buildMethodologyText(home, p),
           style: const TextStyle(
             fontSize: 11,
-            color: CbbColors.slate400,
+            color: CbbColors.slate500,
             height: 1.45,
           ),
         ),
@@ -610,7 +613,7 @@ class _PriceRangeCell extends StatelessWidget {
       return Text(
         '—',
         textAlign: alignRight ? TextAlign.right : TextAlign.left,
-        style: const TextStyle(color: CbbColors.slate400, fontSize: 12),
+        style: const TextStyle(color: CbbColors.slate500, fontSize: 12),
       );
     }
 
@@ -618,56 +621,64 @@ class _PriceRangeCell extends StatelessWidget {
     return Column(
       crossAxisAlignment: align,
       children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: formatOdds(best.price),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: CbbColors.emerald700,
-                  fontSize: 12,
-                  fontFeatures: [FontFeature.tabularFigures()],
+        Semantics(
+          label: 'Best ${formatOdds(best.price)} at ${best.book}',
+          excludeSemantics: true,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: formatOdds(best.price),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: CbbColors.emerald700,
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-              TextSpan(
-                text: ' ${best.book}',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: CbbColors.slate400,
+                TextSpan(
+                  text: ' ${best.book}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: CbbColors.slate500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+            textAlign: alignRight ? TextAlign.right : TextAlign.left,
           ),
-          textAlign: alignRight ? TextAlign.right : TextAlign.left,
         ),
         if (worst != null && worst.price != best.price)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: formatOdds(worst.price),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: CbbColors.rose600,
-                      fontSize: 12,
-                      fontFeatures: [FontFeature.tabularFigures()],
+            child: Semantics(
+              label: 'Worst ${formatOdds(worst.price)} at ${worst.book}',
+              excludeSemantics: true,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: formatOdds(worst.price),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: CbbColors.rose600,
+                        fontSize: 12,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
-                  TextSpan(
-                    text: ' ${worst.book}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: CbbColors.slate400,
+                    TextSpan(
+                      text: ' ${worst.book}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: CbbColors.slate500,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                textAlign: alignRight ? TextAlign.right : TextAlign.left,
               ),
-              textAlign: alignRight ? TextAlign.right : TextAlign.left,
             ),
           ),
       ],

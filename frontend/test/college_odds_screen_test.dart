@@ -9,10 +9,14 @@ import 'package:frontend/services/cbb_live_scores_service.dart';
 
 class _FakeRepository extends CollegeBasketballRepository {
   final CollegeBasketballData payload;
+  final Future<List<EspnCbbGame>> Function(String slug, String day)?
+      scoreboardHandler;
   String? lastRefreshedKey;
+  final List<String> fetchedScoreboardKeys = [];
 
   _FakeRepository({
     required this.payload,
+    this.scoreboardHandler,
   });
 
   @override
@@ -39,6 +43,10 @@ class _FakeRepository extends CollegeBasketballRepository {
 
   @override
   Future<List<EspnCbbGame>> fetchScoreboard(String slug, String day) async {
+    fetchedScoreboardKeys.add('$slug:$day');
+    if (scoreboardHandler != null) {
+      return scoreboardHandler!(slug, day);
+    }
     return const [];
   }
 }
@@ -384,11 +392,11 @@ void main() {
       expect(find.text('DraftKings'), findsWidgets);
 
       // Scroll back to top controls before switching gender/tab
-      await tester.scrollUntilVisible(
-        find.text('Women'),
-        -300,
-        scrollable: find.byType(Scrollable).first,
-      );
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Women'));
       await tester.pumpAndSettle();
       expect(
@@ -399,11 +407,11 @@ void main() {
       );
 
       // Switch back to Men and open Team Records
-      await tester.scrollUntilVisible(
-        find.text('Team Records'),
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Men'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Team Records'));
@@ -471,5 +479,388 @@ void main() {
     }
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets(
+    'Finished tab moves completed games, mutes pre-game lines, filters search, paginates days, and preserves filters',
+    (tester) async {
+      tester.view.physicalSize = const Size(820, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final repo = _FakeRepository(
+        payload: _buildFixtureData(),
+        scoreboardHandler: (slug, day) async {
+          if (slug == 'mens-college-basketball' && day == '20261202') {
+            return const [
+              EspnCbbGame(
+                id: 'espn-g1',
+                homeId: '10',
+                awayId: '20',
+                homeTeam: EspnCbbTeam(
+                  name: 'Duke Blue Devils',
+                  shortName: 'Duke',
+                  record: '10-1',
+                ),
+                awayTeam: EspnCbbTeam(
+                  name: 'Kansas Jayhawks',
+                  shortName: 'Kansas',
+                  record: '4-7',
+                ),
+                startsAt: '2026-12-02T18:00:00Z',
+                isPre: false,
+                state: CbbLiveState.finalState,
+                status: 'Final',
+                home: 78,
+                away: 69,
+                winner: CbbSide.home,
+              ),
+              EspnCbbGame(
+                id: 'espn-other-1',
+                homeId: '153',
+                awayId: '96',
+                homeTeam: EspnCbbTeam(
+                  name: 'North Carolina Tar Heels',
+                  shortName: 'UNC',
+                  record: '8-1',
+                ),
+                awayTeam: EspnCbbTeam(
+                  name: 'Kentucky Wildcats',
+                  shortName: 'Kentucky',
+                  record: '6-3',
+                ),
+                startsAt: '2026-12-02T17:00:00Z',
+                isPre: false,
+                state: CbbLiveState.finalState,
+                status: 'Final',
+                home: 74,
+                away: 71,
+                winner: CbbSide.home,
+              ),
+            ];
+          }
+          if (slug == 'mens-college-basketball' && day == '20261130') {
+            return const [
+              EspnCbbGame(
+                id: 'espn-nov30',
+                homeId: '2250',
+                awayId: '239',
+                homeTeam: EspnCbbTeam(
+                  name: 'UConn Huskies',
+                  shortName: 'UConn',
+                  record: '7-1',
+                ),
+                awayTeam: EspnCbbTeam(
+                  name: 'Baylor Bears',
+                  shortName: 'Baylor',
+                  record: '5-3',
+                ),
+                startsAt: '2026-12-01T00:00:00Z',
+                isPre: false,
+                state: CbbLiveState.finalState,
+                status: 'Final',
+                home: 81,
+                away: 70,
+                winner: CbbSide.home,
+              ),
+            ];
+          }
+          return const [];
+        },
+      );
+
+      final provider = CollegeBasketballProvider(
+        repository: repo,
+        // g1 tipped off 30 min ago (in live poll window); g2 tips off in 1.5h
+        nowProvider: () => DateTime.utc(2026, 12, 2, 18, 30),
+      );
+
+      await tester.pumpWidget(_wrapWithApp(provider));
+      await tester.pumpAndSettle();
+
+      // g1 (Duke vs Kansas) was marked Final by ESPN -> moved off Upcoming & live
+      expect(find.text('Upcoming & live'), findsOneWidget);
+      expect(find.text('Finished'), findsOneWidget);
+      expect(
+        find.text('1 finished game moved to the Finished tab →'),
+        findsOneWidget,
+      );
+      expect(find.text('Gonzaga'), findsWidgets);
+      expect(find.text('Duke'), findsNothing);
+
+      // Select Upset watch filter, jump to Finished, and ensure filter is preserved on return
+      await tester.ensureVisible(find.textContaining('Upset watch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Upset watch'));
+      await tester.pumpAndSettle();
+      expect(provider.filter, CbbGameFilter.upsets);
+
+      await tester.tap(find.text('1 finished game moved to the Finished tab →'));
+      await tester.pumpAndSettle();
+
+      expect(provider.gamesSubTab, CbbGamesSubTab.finished);
+      expect(find.text('ON THE ODDS BOARD'), findsOneWidget);
+      expect(find.text('OTHER DIVISION I RESULTS'), findsOneWidget);
+      expect(find.text('Duke'), findsWidgets);
+      expect(find.text('78'), findsOneWidget);
+      expect(find.text('UNC'), findsOneWidget);
+      expect(find.text('Kentucky'), findsOneWidget);
+      expect(find.text('2 finished'), findsOneWidget);
+
+      // Expand sportsbooks on finished board card -> shows muted pre-game notice
+      await tester.scrollUntilVisible(
+        find.text('Compare 2 sportsbooks'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Compare 2 sportsbooks'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Pre-game prices. The game has started, so these lines can no longer be bet.',
+        ),
+        findsOneWidget,
+      );
+
+      // Filter Finished games by team search
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.enterText(find.byType(TextField), 'UNC');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2 finished'), findsOneWidget);
+      expect(find.text('Duke'), findsNothing);
+
+      // Clear team search
+      await tester.tap(find.byTooltip('Clear team search'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 finished'), findsOneWidget);
+
+      // Load 3rd historical day ("Show results from Mon, Nov 30")
+      await tester.scrollUntilVisible(
+        find.text('Show results from Mon, Nov 30'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Show results from Mon, Nov 30'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mon, Nov 30'), findsOneWidget);
+      expect(find.text('UConn'), findsOneWidget);
+
+      // Switch back to Upcoming & live -> Upset watch filter remained intact
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Upcoming & live'));
+      await tester.pumpAndSettle();
+      expect(provider.filter, CbbGameFilter.upsets);
+      expect(find.text('Gonzaga'), findsWidgets);
+
+      // Switch to Women (inactive odds) -> "See finished games →" switches to Finished tab
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Women'));
+      await tester.pumpAndSettle();
+      expect(find.text('See finished games →'), findsOneWidget);
+      await tester.tap(find.text('See finished games →'));
+      await tester.pumpAndSettle();
+      expect(provider.gamesSubTab, CbbGamesSubTab.finished);
+      expect(
+        find.text('No completed Division I games recorded on this date.'),
+        findsWidgets,
+      );
+
+      provider.setScreenActive(false);
+    },
+  );
+
+  test('pollFinishedGames preserves loaded results on background error and recovers on retry', () async {
+    var shouldThrow = true;
+    final repo = _FakeRepository(
+      payload: _buildFixtureData(),
+      scoreboardHandler: (slug, day) async {
+        if (shouldThrow) {
+          throw Exception('temporary failure');
+        }
+        if (day == '20261202') {
+          return const [
+            EspnCbbGame(
+              id: 'e-live',
+              homeId: '10',
+              awayId: '20',
+              homeTeam: EspnCbbTeam(name: 'Duke', shortName: 'Duke'),
+              awayTeam: EspnCbbTeam(name: 'Kansas', shortName: 'Kansas'),
+              startsAt: '2026-12-02T18:00:00Z',
+              isPre: false,
+              state: CbbLiveState.finalState,
+              status: 'Final',
+              home: 80,
+              away: 72,
+              winner: CbbSide.home,
+            ),
+          ];
+        }
+        return const [];
+      },
+    );
+
+    final provider = CollegeBasketballProvider(
+      repository: repo,
+      nowProvider: () => DateTime.utc(2026, 12, 2, 18, 30),
+    );
+    await provider.loadInitialData();
+
+    provider.setGamesSubTab(CbbGamesSubTab.finished);
+    await pumpEventQueue();
+    expect(provider.finishedSections.first.status, FinishedDayStatus.error);
+
+    shouldThrow = false;
+    await provider.retryFinishedGames();
+    expect(provider.finishedSections.first.status, FinishedDayStatus.ok);
+    expect(provider.finishedSections.first.totalCount, 1);
+
+    // Subsequent poll error keeps previously loaded day data intact
+    shouldThrow = true;
+    await provider.pollFinishedGames(onlyDueOrMissing: true);
+    expect(provider.finishedSections.first.status, FinishedDayStatus.ok);
+    expect(provider.finishedSections.first.totalCount, 1);
+  });
+
+  testWidgets('CollegeOddsScreen meets Flutter accessibility guidelines on Upcoming and Finished tabs',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = _FakeRepository(
+      payload: _buildFixtureData(),
+      scoreboardHandler: (slug, day) async => const [
+        EspnCbbGame(
+          id: 'espn-a11y',
+          homeId: '153',
+          awayId: '96',
+          homeTeam: EspnCbbTeam(name: 'UNC', shortName: 'UNC', record: '8-1'),
+          awayTeam:
+              EspnCbbTeam(name: 'Kentucky', shortName: 'Kentucky', record: '6-3'),
+          startsAt: '2026-12-02T17:00:00Z',
+          isPre: false,
+          state: CbbLiveState.finalState,
+          status: 'Final',
+          home: 74,
+          away: 71,
+          winner: CbbSide.home,
+        ),
+      ],
+    );
+    final provider = CollegeBasketballProvider(
+      repository: repo,
+      nowProvider: () => DateTime.utc(2026, 12, 2, 12, 0),
+    );
+
+    await tester.pumpWidget(_wrapWithApp(provider));
+    await tester.pumpAndSettle();
+
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+    await tester.tap(find.text('Finished'));
+    await tester.pumpAndSettle();
+
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+    provider.setScreenActive(false);
+    handle.dispose();
+  });
+
+  testWidgets(
+      'Shows all-finished summary when every board game finishes, excludes finished leans, and preserves sort across tabs',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final repo = _FakeRepository(
+      payload: _buildFixtureData(),
+      scoreboardHandler: (slug, day) async {
+        if (slug == 'mens-college-basketball' && day == '20261202') {
+          return const [
+            EspnCbbGame(
+              id: 'espn-g1',
+              homeId: '10',
+              awayId: '20',
+              homeTeam: EspnCbbTeam(name: 'Duke', shortName: 'Duke'),
+              awayTeam: EspnCbbTeam(name: 'Kansas', shortName: 'Kansas'),
+              startsAt: '2026-12-02T18:00:00Z',
+              isPre: false,
+              state: CbbLiveState.finalState,
+              status: 'Final',
+              home: 80,
+              away: 70,
+              winner: CbbSide.home,
+            ),
+            EspnCbbGame(
+              id: 'espn-g2',
+              homeId: '30',
+              awayId: '40',
+              homeTeam: EspnCbbTeam(name: 'Gonzaga', shortName: 'Gonzaga'),
+              awayTeam: EspnCbbTeam(name: 'Arizona', shortName: 'Arizona'),
+              startsAt: '2026-12-02T20:00:00Z',
+              isPre: false,
+              state: CbbLiveState.finalState,
+              status: 'Final',
+              home: 79,
+              away: 72,
+              winner: CbbSide.home,
+            ),
+          ];
+        }
+        return const [];
+      },
+    );
+
+    final provider = CollegeBasketballProvider(
+      repository: repo,
+      nowProvider: () => DateTime.utc(2026, 12, 2, 21, 30),
+    );
+    provider.setSort(CbbGameSort.confidence);
+
+    await tester.pumpWidget(_wrapWithApp(provider));
+    await tester.pumpAndSettle();
+
+    expect(provider.upcomingGames, isEmpty);
+    expect(provider.finishedBoardCount, 2);
+    expect(provider.topLeans, isEmpty);
+    expect(find.text('All 2 games have finished.'), findsOneWidget);
+    expect(
+      find.text('Full scores and records are on the Finished tab.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('See finished games →'));
+    await tester.pumpAndSettle();
+
+    expect(provider.gamesSubTab, CbbGamesSubTab.finished);
+    expect(provider.sort, CbbGameSort.confidence);
+    expect(find.byTooltip('Pre-game total'), findsWidgets);
+
+    provider.setGamesSubTab(CbbGamesSubTab.upcoming);
+    await tester.pumpAndSettle();
+    expect(provider.sort, CbbGameSort.confidence);
+
+    provider.setScreenActive(false);
   });
 }

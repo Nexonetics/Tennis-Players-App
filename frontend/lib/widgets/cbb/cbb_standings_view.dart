@@ -125,10 +125,11 @@ class _CbbStandingsViewState extends State<CbbStandingsView> {
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: CbbColors.slate700,
+                minimumSize: const Size(48, 48),
                 side: const BorderSide(color: CbbColors.slate200),
                 shape: const StadiumBorder(),
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               ),
               child: Text(
                 'Show more ($remaining left)',
@@ -171,11 +172,11 @@ class _StandingsSearchBox extends StatelessWidget {
         style: const TextStyle(fontSize: 14, color: CbbColors.slate900),
         decoration: InputDecoration(
           hintText: 'Search team or conference',
-          hintStyle: const TextStyle(fontSize: 14, color: CbbColors.slate400),
+          hintStyle: const TextStyle(fontSize: 14, color: CbbColors.slate500),
           prefixIcon: const Icon(
             Icons.search_rounded,
             size: 18,
-            color: CbbColors.slate400,
+            color: CbbColors.slate500,
           ),
           suffixIcon: query.isNotEmpty
               ? IconButton(
@@ -187,13 +188,13 @@ class _StandingsSearchBox extends StatelessWidget {
                   icon: const Icon(
                     Icons.close_rounded,
                     size: 18,
-                    color: CbbColors.slate400,
+                    color: CbbColors.slate500,
                   ),
                 )
               : null,
           border: InputBorder.none,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         ),
       ),
     );
@@ -213,35 +214,39 @@ class _ConferenceDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: CbbColors.slate200),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(16),
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: CbbColors.slate700,
-          ),
-          items: [
-            for (final c in conferences)
-              DropdownMenuItem<String>(
-                value: c,
-                child: Text(
-                  c == 'All' ? 'All conferences' : c,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    return Semantics(
+      label: 'Filter by conference',
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: CbbColors.slate200),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: value,
+            isExpanded: true,
+            borderRadius: BorderRadius.circular(16),
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: CbbColors.slate700,
+            ),
+            items: [
+              for (final c in conferences)
+                DropdownMenuItem<String>(
+                  value: c,
+                  child: Text(
+                    c == 'All' ? 'All conferences' : c,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ],
-          onChanged: onChanged,
+            ],
+            onChanged: onChanged,
+          ),
         ),
       ),
     );
@@ -303,7 +308,7 @@ class _StandingsTable extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: CbbColors.slate400,
+                              color: CbbColors.slate500,
                             ),
                           ),
                         ),
@@ -314,7 +319,7 @@ class _StandingsTable extends StatelessWidget {
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.5,
-                              color: CbbColors.slate400,
+                              color: CbbColors.slate500,
                             ),
                           ),
                         ),
@@ -495,7 +500,7 @@ class _StatHeader extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.bold,
           letterSpacing: 0.4,
-          color: CbbColors.slate400,
+          color: CbbColors.slate500,
         ),
       ),
     );

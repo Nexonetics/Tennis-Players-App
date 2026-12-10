@@ -387,8 +387,9 @@ class _SportCategoryBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Container(
-      height: 54,
+      height: 58,
       margin: const EdgeInsets.only(top: 4),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
@@ -399,64 +400,85 @@ class _SportCategoryBar extends StatelessWidget {
           final isSelected = currentSport.type == sport.type;
 
           return Padding(
-            padding: const EdgeInsets.only(right: 8, bottom: 10),
-            child: GestureDetector(
-              onTap: () {
-                if (currentSport.type != sport.type) {
-                  // Clear all search results when switching sports
-                  Provider.of<PlayerProvider>(context, listen: false)
-                      .clearSearch();
-                  Provider.of<TtPlayerProvider>(context, listen: false)
-                      .clearSearch();
-                  Provider.of<FootballNationalTeamProvider>(context,
-                          listen: false)
-                      .clearSearch();
-                  Provider.of<BasketballNationalTeamProvider>(context,
-                          listen: false)
-                      .clearSearch();
-
-                  sportProvider.setSport(sport);
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: isSelected ? _kBrandPink : Colors.white,
+            padding: const EdgeInsets.only(right: 8, bottom: 8),
+            child: Semantics(
+              button: true,
+              selected: isSelected,
+              label: sport.name,
+              excludeSemantics: true,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
                   borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: isSelected ? _kBrandPink : _kSlate200,
-                  ),
-                  boxShadow: isSelected
-                      ? [
-                          BoxShadow(
-                            color: _kBrandPink.withValues(alpha: 0.25),
-                            blurRadius: 10,
-                            offset: const Offset(0, 3),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      sport.icon,
-                      color: isSelected ? Colors.white : _kSlate600,
-                      size: 18,
+                  onTap: () {
+                    if (currentSport.type != sport.type) {
+                      // Clear all search results when switching sports
+                      Provider.of<PlayerProvider>(context, listen: false)
+                          .clearSearch();
+                      Provider.of<TtPlayerProvider>(context, listen: false)
+                          .clearSearch();
+                      Provider.of<FootballNationalTeamProvider>(context,
+                              listen: false)
+                          .clearSearch();
+                      Provider.of<BasketballNationalTeamProvider>(context,
+                              listen: false)
+                          .clearSearch();
+
+                      sportProvider.setSport(sport);
+                    }
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
-                    const SizedBox(width: 7),
-                    Text(
-                      sport.name,
-                      style: TextStyle(
-                        color: isSelected ? Colors.white : _kSlate600,
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w600,
-                        fontSize: 13,
+                    child: AnimatedContainer(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected ? _kBrandPink : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: isSelected ? _kBrandPink : _kSlate200,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: _kBrandPink.withValues(alpha: 0.25),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            sport.icon,
+                            color: isSelected ? Colors.white : _kSlate600,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            sport.name,
+                            style: TextStyle(
+                              color: isSelected ? Colors.white : _kSlate600,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -568,37 +590,60 @@ class _SideRailItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFFDF2F4) : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? def.activeIcon : def.icon,
-              size: 20,
-              color: isSelected ? accentColor : const Color(0xFF94A3B8),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                def.label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? accentColor : const Color(0xFF64748B),
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: def.label,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: AnimatedContainer(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                decoration: BoxDecoration(
+                  color:
+                      isSelected ? const Color(0xFFFDF2F4) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                overflow: TextOverflow.ellipsis,
+                child: Row(
+                  children: [
+                    Icon(
+                      isSelected ? def.activeIcon : def.icon,
+                      size: 20,
+                      color:
+                          isSelected ? accentColor : const Color(0xFF64748B),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        def.label,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? accentColor
+                              : const Color(0xFF64748B),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -623,30 +668,43 @@ class _BottomNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       selected: isSelected,
       label: def.label,
+      excludeSemantics: true,
       child: Tooltip(
         message: def.label,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                color: isSelected ? activeBg : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Icon(
-                isSelected ? def.activeIcon : def.icon,
-                color: isSelected ? accentColor : const Color(0xFF0F172A),
-                size: 24,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(999),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: AnimatedContainer(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected ? activeBg : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Icon(
+                    isSelected ? def.activeIcon : def.icon,
+                    color: isSelected ? accentColor : const Color(0xFF0F172A),
+                    size: 24,
+                  ),
+                ),
               ),
             ),
           ),
