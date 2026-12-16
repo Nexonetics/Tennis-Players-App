@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from mangum import Mangum
 
-from app.api.endpoints import players, tt_players, football_national_teams, basketball_national_teams, basketball_clubs, college_basketball, analytics, auth, odds_alerts
+from app.api.endpoints import players, tt_players, football_national_teams, basketball_national_teams, basketball_clubs, college_basketball, analytics, auth, odds_alerts, notifications
 from app.db.session import engine, Base
 import app.models  # Import models to ensure they are registered with Base metadata
 
@@ -139,6 +139,7 @@ app.include_router(college_basketball.router, prefix="/college-basketball", tags
 app.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 app.include_router(auth.router, prefix="/auth", tags=["Auth"])
 app.include_router(odds_alerts.router, prefix="/odds-alerts", tags=["Odds Alerts"])
+app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"])
 
 # Scraping runs in GitHub Actions (.github/workflows/daily_scrape.yml), not in the API:
 # Lambda freezes once a response is sent, so it can't host background scraper processes.

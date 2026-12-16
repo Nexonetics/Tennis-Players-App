@@ -31,3 +31,4 @@ backend/venv/
 scraper/venv/
 test_*.py
 scratch/
+*firebase-adminsdk*.json

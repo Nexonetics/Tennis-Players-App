@@ -8,6 +8,7 @@ from app.models.college_basketball import CollegeBasketballSnapshot
 from app.models.analytics import AnalyticsSession, AnalyticsEvent
 from app.models.user import User, AuthSession
 from app.models.odds_alert import OddsAlert, OddsAlertNotification
+from app.models.device_token import DeviceToken
 
 __all__ = [
     "Base",
@@ -31,6 +32,7 @@ __all__ = [
     "AuthSession",
     "OddsAlert",
     "OddsAlertNotification",
+    "DeviceToken",
 ]
 
 

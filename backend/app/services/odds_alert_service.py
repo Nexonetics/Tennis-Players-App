@@ -10,6 +10,7 @@ import html
 import logging
 import os
 from collections import defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models.odds_alert import OddsAlert, OddsAlertNotification
 from app.models.user import User
-from app.services import college_basketball_service, mailer
+from app.services import college_basketball_service, mailer, push_service
 
 logger = logging.getLogger(__name__)
 
@@ -239,11 +240,12 @@ def _release(db: Session, notification_ids: list[int]) -> None:
 
 
 def notify(db: Session, payload: dict, user_id: Optional[int] = None, now: Optional[datetime] = None) -> dict:
-    """Email everyone whose alerts match `payload` (or just `user_id`). Never raises for
-    mail problems: the odds refresh that calls this must not fail because of email."""
-    result = {"emailed_users": 0, "emailed_games": 0, "failed_users": 0}
-    if not mailer.is_configured():
-        return {**result, "skipped": "GMAIL_USER / GMAIL_APP_PASSWORD not set"}
+    """Email and push everyone whose alerts match `payload` (or just `user_id`). Never raises
+    for mail/push problems: the odds refresh that calls this must not fail because of them."""
+    result = {"emailed_users": 0, "emailed_games": 0, "pushed_devices": 0, "failed_users": 0}
+    email_on, push_on = mailer.is_configured(), push_service.is_configured()
+    if not (email_on or push_on):
+        return {**result, "skipped": "neither GMAIL_USER / GMAIL_APP_PASSWORD nor Firebase credentials set"}
     matches = find_matches(db, payload or {}, now or datetime.now(timezone.utc), user_id)
     if not matches:
         return result
@@ -253,22 +255,29 @@ def notify(db: Session, payload: dict, user_id: Optional[int] = None, now: Optio
         by_user[m.user_id].append(m)
 
     try:
-        with mailer.connect() as outbox:
+        with (mailer.connect() if email_on else nullcontext()) as outbox:
             for user_matches in by_user.values():
                 claimed = _claim(db, user_matches)
                 if not claimed:
                     continue
                 items = [m for m, _ in claimed]
-                try:
-                    subject, text, body_html = render_email(items)
-                    outbox.send(items[0].user_email, subject, text, body_html)
-                except Exception:
-                    logger.exception("Odds alert email to user %s failed; will retry next run", items[0].user_id)
-                    _release(db, [nid for _, nid in claimed])
+                emailed = False
+                if outbox is not None:
+                    try:
+                        subject, text, body_html = render_email(items)
+                        outbox.send(items[0].user_email, subject, text, body_html)
+                        emailed = True
+                    except Exception:
+                        logger.exception("Odds alert email to user %s failed", items[0].user_id)
+                pushed = push_service.send_to_user(db, items[0].user_id, *render_push(items)) if push_on else 0
+                if not (emailed or pushed):
+                    _release(db, [nid for _, nid in claimed])  # nothing reached the user: retry next run
                     result["failed_users"] += 1
                     continue
-                result["emailed_users"] += 1
-                result["emailed_games"] += len(items)
+                if emailed:
+                    result["emailed_users"] += 1
+                    result["emailed_games"] += len(items)
+                result["pushed_devices"] += pushed
     except Exception:
         # Connecting or logging in to Gmail failed; nothing was claimed after that point.
         logger.exception("Could not send odds alert emails")
@@ -284,6 +293,19 @@ def _clock(dt: datetime) -> str:
 
 def format_tipoff(tipoff: datetime) -> str:
     return f"{_clock(tipoff.astimezone(EASTERN))} ET · {_clock(tipoff.astimezone(INDIA))} IST"
+
+
+def render_push(matches: list[Match]) -> tuple[str, str, dict]:
+    """Title, body and FCM data for one user's matches (opens the College Odds tab)."""
+    first = matches[0]
+    if len(matches) == 1:
+        title = f"Odds alert: {first.team} {format_moneyline(first.price)}"
+        body = f"{first.team} {'vs' if first.home else 'at'} {first.opponent} · {format_tipoff(first.tipoff)}"
+    else:
+        title = f"Odds alert: {len(matches)} games hit your moneyline"
+        body = ", ".join(f"{m.team} {format_moneyline(m.price)}" for m in matches[:3])
+        body += f" +{len(matches) - 3} more" if len(matches) > 3 else ""
+    return title, body, {"type": "odds_update"}
 
 
 def render_email(matches: list[Match]) -> tuple[str, str, str]:
