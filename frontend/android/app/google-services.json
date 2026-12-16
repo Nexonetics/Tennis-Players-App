@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "973850913191",
+    "project_id": "sports-app-bd767",
+    "storage_bucket": "sports-app-bd767.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:973850913191:android:43d80e2bccaccded582e82",
+        "android_client_info": {
+          "package_name": "com.example.frontend"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAekRbFZz64FnkGE1TG4M3axIEPEdbZj_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

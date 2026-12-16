@@ -1,5 +1,8 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:frontend/firebase_options.dart';
 import 'package:provider/provider.dart';
 import 'providers/player_provider.dart';
 import 'providers/tt_player_provider.dart';
@@ -20,9 +23,16 @@ import 'screens/player_compare_screen.dart';
 import 'screens/tt_player_compare_screen.dart';
 import 'screens/football_team_compare_screen.dart';
 import 'screens/basketball_team_compare_screen.dart';
+import 'services/notification_service.dart';
 import 'widgets/glass_widgets.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  NotificationService.instance.initialize();
   runApp(
     MultiProvider(
       providers: [
@@ -37,7 +47,6 @@ void main() {
     ),
   );
 }
-
 
 class TennisApp extends StatelessWidget {
   const TennisApp({super.key});
@@ -75,7 +84,6 @@ class TennisApp extends StatelessWidget {
   }
 }
 
-
 // ── Breakpoints ──────────────────────────────────────────────────────────────
 const double _kCompactBreakpoint = 600; // below = mobile bottom nav
 
@@ -91,6 +99,42 @@ class _MainNavigationState extends State<MainNavigation> {
   static const Color _kBrandPinkLight = Color(0xFFFDF2F4);
   static const Color _kBrandPinkDark = Color(0xFFE02263);
   int _selectedIndex = 0; // 0: Rankings, 1: Search, 2: Compare, 3: College Odds
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationService.instance.setOnNotificationTap(_handleNotificationTap);
+  }
+
+  void _handleNotificationTap(Map<String, dynamic> data) {
+    if (!mounted) return;
+    final type = data['type']?.toString();
+    final sportKey = data['sport']?.toString();
+
+    if (sportKey != null) {
+      final sportType = switch (sportKey) {
+        'tennis' => SportType.tennis,
+        'table_tennis' => SportType.tableTennis,
+        'football' => SportType.football,
+        'basketball' => SportType.basketball,
+        _ => null,
+      };
+      if (sportType != null) {
+        final sport = SportProvider.allSports.firstWhere(
+          (s) => s.type == sportType,
+        );
+        Provider.of<SportProvider>(context, listen: false).setSport(sport);
+      }
+    }
+
+    setState(() {
+      if (type == 'odds_update') {
+        _selectedIndex = 3;
+      } else {
+        _selectedIndex = 0;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -621,8 +665,7 @@ class _SideRailItem extends StatelessWidget {
                     Icon(
                       isSelected ? def.activeIcon : def.icon,
                       size: 20,
-                      color:
-                          isSelected ? accentColor : const Color(0xFF64748B),
+                      color: isSelected ? accentColor : const Color(0xFF64748B),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
