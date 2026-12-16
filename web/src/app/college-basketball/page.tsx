@@ -906,7 +906,12 @@ function FinishedGames({ league, now, teamsById }: { league: CbbLeague; now: num
  */
 function UpsetGames({ league, now, teamsById }: { league: CbbLeague; now: number; teamsById: Map<string, CbbTeam> }) {
   const days = useMemo(() => recentEspnDays(FINISHED_INITIAL_DAYS, now), [now]);
-  const scoreboard = useCbbFinishedGames(scoreboardSlug(league.odds_sport_key), days);
+  // Time of the last manual refresh; it is still running while any day was fetched before it.
+  const [refreshedAt, setRefreshedAt] = useState(0);
+  const scoreboard = useCbbFinishedGames(scoreboardSlug(league.odds_sport_key), days, refreshedAt);
+  const refreshing = refreshedAt > 0 && scoreboard.some((d) => (d.fetchedAt ?? 0) < refreshedAt);
+  const fetchTimes = scoreboard.map((d) => d.fetchedAt).filter((t): t is number => t !== null);
+  const updatedAt = fetchTimes.length === scoreboard.length && fetchTimes.length > 0 ? Math.min(...fetchTimes) : null;
 
   const upsets = useMemo(() => {
     const espnGames = scoreboard.flatMap((d) => d.games);
@@ -928,10 +933,28 @@ function UpsetGames({ league, now, teamsById }: { league: CbbLeague; now: number
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-xs text-slate-500 font-medium">
-        Games where the betting favorite is trailing or lost, from the last {FINISHED_INITIAL_DAYS} days. Live scores
-        refresh every minute.
-      </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <p className="text-xs text-slate-500 font-medium">
+          Games where the betting favorite is trailing or lost, from the last {FINISHED_INITIAL_DAYS} days. Live scores
+          refresh every minute.
+        </p>
+        <div className="flex items-center gap-3 shrink-0">
+          {updatedAt !== null && (
+            <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+              Updated {new Date(updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setRefreshedAt(Date.now())}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer active:scale-95 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+      </div>
       {upsets.length === 0 ? (
         <div className={EMPTY_CARD_CLASS}>
           {loading ? (

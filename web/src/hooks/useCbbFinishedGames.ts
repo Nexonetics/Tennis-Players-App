@@ -19,6 +19,8 @@ export interface CbbScoreboardDay {
   day: string;
   status: 'loading' | 'ok' | 'error';
   games: EspnCbbGame[];
+  /** When the day was last fetched (ms), or null before the first fetch. */
+  fetchedAt: number | null;
 }
 
 /** Still worth refetching: a game is in progress, or one should have tipped off by now. */
@@ -35,27 +37,32 @@ function hasUnfinishedGames(games: EspnCbbGame[], now: number): boolean {
  * ESPN's full Division I scoreboard for each of `days`. Past days are fetched
  * once; a day is refetched every minute only while it still has games being
  * played. Pauses while the tab is hidden; failed days retry on the same cadence.
+ * Changing `refreshKey` refetches every day at once (a manual refresh).
  */
-export function useCbbFinishedGames(slug: CbbScoreboardSlug, days: string[]): CbbScoreboardDay[] {
+export function useCbbFinishedGames(slug: CbbScoreboardSlug, days: string[], refreshKey = 0): CbbScoreboardDay[] {
   const [entries, setEntries] = useState<Map<string, DayEntry>>(() => new Map());
   const cache = useRef(new Map<string, DayEntry>());
+  const lastRefreshKey = useRef(refreshKey);
   const daysKey = days.join(',');
 
   useEffect(() => {
     const dayList = daysKey ? daysKey.split(',') : [];
     let cancelled = false;
     let inFlight: AbortController | null = null;
+    let force = refreshKey !== lastRefreshKey.current;
+    lastRefreshKey.current = refreshKey;
 
     const tick = async () => {
       if (inFlight || document.visibilityState !== 'visible') return;
       const now = Date.now();
 
-      const due = dayList.filter((day) => {
+      const due = force ? dayList : dayList.filter((day) => {
         const entry = cache.current.get(`${slug}:${day}`);
         if (!entry) return true;
         if (now - entry.fetchedAt < REFRESH_MS - 1000) return false;
         return entry.status === 'error' || hasUnfinishedGames(entry.games, now);
       });
+      force = false;
       if (due.length === 0) return;
 
       const controller = new AbortController();
@@ -93,13 +100,13 @@ export function useCbbFinishedGames(slug: CbbScoreboardSlug, days: string[]): Cb
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [slug, daysKey]);
+  }, [slug, daysKey, refreshKey]);
 
   return useMemo(
     () =>
       (daysKey ? daysKey.split(',') : []).map((day) => {
         const entry = entries.get(`${slug}:${day}`);
-        return { day, status: entry?.status ?? 'loading', games: entry?.games ?? [] };
+        return { day, status: entry?.status ?? 'loading', games: entry?.games ?? [], fetchedAt: entry?.fetchedAt ?? null };
       }),
     [entries, slug, daysKey],
   );

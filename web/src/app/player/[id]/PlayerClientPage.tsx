@@ -7,7 +7,7 @@ import { Calendar, User, Trophy, Medal, Star, TrendingUp, ArrowLeftRight, ArrowL
 import { UnifiedAthlete, HistoryPoint } from '@/types';
 import { getAthleteById, getAthleteHistory } from '@/lib/localDataService';
 import { AthleteImage } from '@/components/ui/AthleteImage';
-import { formatMonthYear, formatFullDate } from '@/lib/format';
+import { formatMonthYear, formatFullDate, athleteSlug } from '@/lib/format';
 import { formatRank, isRanked, isTeamSport, getCategoryLabel } from '@/lib/sports';
 import { RankingHistoryChart } from '@/components/player/RankingHistoryChart';
 
@@ -142,7 +142,7 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
   const recentHistory = sampleTimeline(history, 12);
 
   const compareParams = new URLSearchParams({
-    player1: athlete.id,
+    h2h: athleteSlug(athlete),
     sport: athlete.sport,
   });
   if (athlete.gender) compareParams.set('gender', athlete.gender);

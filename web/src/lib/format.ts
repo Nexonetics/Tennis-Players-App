@@ -25,3 +25,14 @@ export function formatFullDate(dateStr?: string | null): string {
   }
   return dateStr;
 }
+
+/** URL-friendly name: 'Félix Auger-Aliassime' -> 'felix-auger-aliassime' (falls back to the id). */
+export function athleteSlug(athlete: { id: string; name: string }): string {
+  const slug = athlete.name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || athlete.id;
+}

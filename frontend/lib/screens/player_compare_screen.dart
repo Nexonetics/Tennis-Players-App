@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../models/player.dart';
 import '../services/api_service.dart';
 import '../widgets/category_toggle_bar.dart';
@@ -38,6 +37,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
   Timer? _debounceB;
 
   bool _showComparison = false;
+  H2HResponse? _h2h;
   String _activeSearch = 'A';
 
   late AnimationController _fadeCtrl;
@@ -190,13 +190,19 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
       setState(() {
         _comparing = true;
         _showComparison = false;
+        _h2h = null;
       });
       try {
         final detailedA = await ApiService().getPlayerDetail(_playerA!.id);
         final detailedB = await ApiService().getPlayerDetail(_playerB!.id);
+        H2HResponse? h2h;
+        try {
+          h2h = await ApiService().getH2H(detailedA.id, detailedB.id);
+        } catch (_) {}
         setState(() {
           _playerA = detailedA;
           _playerB = detailedB;
+          _h2h = h2h;
           _showComparison = true;
         });
         _fadeCtrl.forward(from: 0);
@@ -749,174 +755,229 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
   Widget _buildComparisonResults() {
     final a = _playerA!;
     final b = _playerB!;
+    final hasHistory = _h2h != null && _h2h!.history.isNotEmpty;
 
     return FadeTransition(
       opacity: _fadeAnim,
       child: Column(
         children: [
-          _buildSummaryCard(a, b),
+          _buildH2HHero(a, b),
           const SizedBox(height: 20),
+          _buildBioTable(a, b),
+          const SizedBox(height: 20),
+          if (hasHistory) ...[
+            _buildEventBreakdown(a),
+            const SizedBox(height: 20),
+          ],
           _buildTimelineComparison(a, b),
-          const SizedBox(height: 20),
-          _buildStatsSummary(a, b),
-          const SizedBox(height: 20),
-          _buildOverallEdge(a, b),
           const SizedBox(height: 40),
         ],
       ),
     );
   }
 
-  Widget _buildSummaryCard(Player a, Player b) {
+  static const _colorA = Colors.indigo;
+  static const _colorB = Colors.pink;
+  static const _ink = Color(0xFF1D1D1F);
+
+  Widget _sectionTitle(String text) => Text(text,
+      style: const TextStyle(
+          color: _ink, fontWeight: FontWeight.bold, letterSpacing: 1));
+
+  // ── Hero: photos, names, H2H win count ─────────────────────────
+  Widget _buildH2HHero(Player a, Player b) {
+    final h = _h2h?.stats;
     return GlassContainer(
       borderRadius: 20,
       opacity: 0.1,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
       child: Column(
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildPlayerProfile(a, true),
-              Column(
-                children: [
-                  Text('VS',
-                      style: TextStyle(
-                          color: Colors.grey.withOpacity(0.2),
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold)),
-                ],
+              _buildHeroPlayer(a, _colorA),
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildWinCount(h?.player1Wins, _colorA,
+                            h != null && h.player1Wins > h.player2Wins),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Text('VS',
+                              style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                        _buildWinCount(h?.player2Wins, _colorB,
+                            h != null && h.player2Wins > h.player1Wins),
+                      ],
+                    ),
+                    const Text('WINS',
+                        style: TextStyle(
+                            color: Colors.grey,
+                            fontSize: 10,
+                            letterSpacing: 1.5,
+                            fontWeight: FontWeight.bold)),
+                  ],
+                ),
               ),
-              _buildPlayerProfile(b, false),
+              _buildHeroPlayer(b, _colorB),
             ],
           ),
+          if (h != null && h.matchesPlayed > 0) ...[
+            const SizedBox(height: 16),
+            _buildWinShareBar(h),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildHighlightBadge({
-    required IconData icon,
-    required String text,
-    required Color color,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.15), width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 11, color: color),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              text,
-              style: TextStyle(
-                color: color,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
+  Widget _buildWinCount(int? wins, Color color, bool leads) {
+    return Text(wins?.toString() ?? '-',
+        style: TextStyle(
+            color: leads ? color : _ink,
+            fontSize: 38,
+            height: 1.1,
+            fontWeight: FontWeight.w800));
   }
 
-  Widget _buildPlayerProfile(Player p, bool isLeft) {
-    final accentColor = isLeft ? Colors.indigo : Colors.pink;
+  Widget _buildHeroPlayer(Player p, Color accent) {
+    final rank = _validRank(p.ranking);
+    final meta = [
+      if (p.country != null) p.country!,
+      if (rank != null) 'Rank #$rank',
+    ].join(' · ');
     return Expanded(
       child: Column(
-        crossAxisAlignment:
-            isLeft ? CrossAxisAlignment.start : CrossAxisAlignment.end,
         children: [
-          _Avatar(
-              imageUrl: p.imageUrl,
-              name: p.name,
-              size: 70,
-              accent: accentColor),
-          const SizedBox(height: 12),
+          _Avatar(imageUrl: p.imageUrl, name: p.name, size: 76, accent: accent),
+          const SizedBox(height: 10),
           Text(p.name,
-              maxLines: 1,
+              textAlign: TextAlign.center,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                  color: Color(0xFF1D1D1F),
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold),
-              textAlign: isLeft ? TextAlign.left : TextAlign.right),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: isLeft ? WrapAlignment.start : WrapAlignment.end,
-            children: [
-              if (p.country != null)
-                _buildHighlightBadge(
-                  icon: Icons.public,
-                  text: p.country!,
-                  color: accentColor,
-                ),
-              if (p.age != null)
-                _buildHighlightBadge(
-                  icon: Icons.cake_rounded,
-                  text: '${p.age} yrs${p.birthYear != null ? " (${p.birthYear})" : ""}',
-                  color: accentColor,
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text('Rank ${p.ranking ?? "N/A"}',
-              style: TextStyle(
-                  color: accentColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold)),
+                  color: _ink, fontSize: 15, fontWeight: FontWeight.bold)),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(meta,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    color: accent, fontSize: 12, fontWeight: FontWeight.w600)),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildStatsSummary(Player a, Player b) {
+  Widget _buildWinShareBar(H2HStats h) {
+    TextStyle pct(Color c) =>
+        TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.bold);
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(
+            height: 6,
+            child: Row(
+              children: [
+                if (h.player1Wins > 0)
+                  Expanded(
+                      flex: h.player1Wins, child: Container(color: _colorA)),
+                if (h.player2Wins > 0)
+                  Expanded(
+                      flex: h.player2Wins, child: Container(color: _colorB)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Text('${h.player1WinPct.toStringAsFixed(0)}%', style: pct(_colorA)),
+            const Spacer(),
+            Text('${h.matchesPlayed} matches played',
+                style: const TextStyle(color: Colors.grey, fontSize: 11)),
+            const Spacer(),
+            Text('${h.player2WinPct.toStringAsFixed(0)}%', style: pct(_colorB)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── Bio table: value | LABEL | value ───────────────────────────
+  int? _validRank(int? r) => (r == null || r >= 9999) ? null : r;
+
+  String? _stylepart(Player p, int i) {
+    final parts = (p.playingStyle ?? '').split(',');
+    if (parts.length <= i) return null;
+    final s = parts[i].trim();
+    return s.isEmpty ? null : s;
+  }
+
+  num? _money(String? s) =>
+      s == null ? null : num.tryParse(s.replaceAll(RegExp(r'[^0-9.]'), ''));
+
+  double? _winPct(Player p) {
+    final total = p.wins + p.losses;
+    return total > 0 ? p.wins / total * 100 : null;
+  }
+
+  Widget _buildBioTable(Player a, Player b) {
+    final rankA = _validRank(a.ranking), rankB = _validRank(b.ranking);
+    final highA = _validRank(a.highestRanking ?? a.careerHighRank);
+    final highB = _validRank(b.highestRanking ?? b.careerHighRank);
+    final pctA = _winPct(a), pctB = _winPct(b);
+    String wl(Player p) =>
+        (p.wins + p.losses) > 0 ? '${p.wins}/${p.losses}' : '-';
+
+    final rows = <_BioRow>[
+      _BioRow('Rank', rankA != null ? '#$rankA' : '-',
+          rankB != null ? '#$rankB' : '-',
+          aNum: rankA, bNum: rankB, lowerIsBetter: true),
+      _BioRow('Age', a.age?.toString() ?? '-', b.age?.toString() ?? '-'),
+      _BioRow('Height', a.height ?? '-', b.height ?? '-'),
+      _BioRow('Weight', a.weight ?? '-', b.weight ?? '-'),
+      _BioRow('Plays', _stylepart(a, 0) ?? '-', _stylepart(b, 0) ?? '-'),
+      _BioRow('Backhand', _stylepart(a, 1) ?? '-', _stylepart(b, 1) ?? '-'),
+      _BioRow('Turned Pro', a.turnedPro ?? '-', b.turnedPro ?? '-'),
+      _BioRow('Career High', highA != null ? '#$highA' : '-',
+          highB != null ? '#$highB' : '-',
+          aNum: highA, bNum: highB, lowerIsBetter: true),
+      _BioRow('Career W/L', wl(a), wl(b),
+          aNum: a.wins + a.losses > 0 ? a.wins : null,
+          bNum: b.wins + b.losses > 0 ? b.wins : null),
+      _BioRow(
+          'Win %',
+          pctA != null ? '${pctA.toStringAsFixed(1)}%' : '-',
+          pctB != null ? '${pctB.toStringAsFixed(1)}%' : '-',
+          aNum: pctA,
+          bNum: pctB),
+      _BioRow('Career Prize Money', a.prizeMoney ?? '-', b.prizeMoney ?? '-',
+          aNum: _money(a.prizeMoney), bNum: _money(b.prizeMoney)),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('STATS SUMMARY',
-            style: TextStyle(
-                color: Color(0xFF1D1D1F),
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1)),
+        _sectionTitle('PLAYER BIO'),
         const SizedBox(height: 12),
         GlassContainer(
           borderRadius: 16,
           opacity: 0.1,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
             children: [
-              _buildStatRow('Age / Birth Year',
-                  a.age != null ? '${a.age} Yrs${a.birthYear != null ? " (${a.birthYear})" : ""}' : 'N/A',
-                  b.age != null ? '${b.age} Yrs${b.birthYear != null ? " (${b.birthYear})" : ""}' : 'N/A',
-                  lowerIsBetter: false, isNumeric: false, highlight: true),
-              _buildStatRow('Country', a.country ?? 'N/A', b.country ?? 'N/A',
-                  isNumeric: false, highlight: true),
-              _buildStatRow('Current Rank', (a.ranking == null || a.ranking! >= 9999) ? 'Unranked' : '#${a.ranking}',
-                  (b.ranking == null || b.ranking! >= 9999) ? 'Unranked' : '#${b.ranking}',
-                  lowerIsBetter: true),
-              _buildStatRow(
-                  'Highest Rank',
-                  ((a.highestRanking ?? a.careerHighRank) != null && (a.highestRanking ?? a.careerHighRank)! < 9999)
-                      ? '#${a.highestRanking ?? a.careerHighRank}${(a.highestRankingDate ?? a.careerHighDate) != null ? " (${DateFormat('MMM yyyy').format((a.highestRankingDate ?? a.careerHighDate)!)})" : ""}'
-                      : 'Unranked',
-                  ((b.highestRanking ?? b.careerHighRank) != null && (b.highestRanking ?? b.careerHighRank)! < 9999)
-                      ? '#${b.highestRanking ?? b.careerHighRank}${(b.highestRankingDate ?? b.careerHighDate) != null ? " (${DateFormat('MMM yyyy').format((b.highestRankingDate ?? b.careerHighDate)!)})" : ""}'
-                      : 'Unranked',
-                  lowerIsBetter: true),
-              _buildStatRow(
-                  'Prize Money', a.prizeMoney ?? 'N/A', b.prizeMoney ?? 'N/A',
-                  isNumeric: false),
+              for (var i = 0; i < rows.length; i++)
+                _buildStatRow(rows[i], shaded: i.isOdd),
             ],
           ),
         ),
@@ -924,134 +985,170 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
     );
   }
 
-  Widget _buildStatRow(String label, String aVal, String bVal,
-      {bool lowerIsBetter = false, bool isNumeric = true, bool highlight = false}) {
-    bool aWins = false;
-    bool bWins = false;
-
-    if (isNumeric) {
-      final matchA = RegExp(r'#?(\d+)').firstMatch(aVal);
-      final matchB = RegExp(r'#?(\d+)').firstMatch(bVal);
-      num? nvA = matchA != null ? num.tryParse(matchA.group(1)!) : num.tryParse(aVal.replaceAll(RegExp(r'[^0-9.]'), ''));
-      num? nvB = matchB != null ? num.tryParse(matchB.group(1)!) : num.tryParse(bVal.replaceAll(RegExp(r'[^0-9.]'), ''));
-
-      if (nvA != null && nvB != null) {
-        if (lowerIsBetter) {
-          aWins = nvA < nvB;
-          bWins = nvB < nvA;
-        } else {
-          aWins = nvA > nvB;
-          bWins = nvB > nvA;
-        }
-      }
+  Widget _buildStatRow(_BioRow r, {bool shaded = false}) {
+    bool aWins = false, bWins = false;
+    if (r.aNum != null && r.bNum != null) {
+      aWins = r.lowerIsBetter ? r.aNum! < r.bNum! : r.aNum! > r.bNum!;
+      bWins = r.lowerIsBetter ? r.bNum! < r.aNum! : r.bNum! > r.aNum!;
     }
+    TextStyle value(bool wins, Color accent) => TextStyle(
+        color: wins ? accent : _ink,
+        fontSize: 13,
+        fontWeight: wins ? FontWeight.w800 : FontWeight.w600);
 
-    final rowWidget = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+    return Container(
+      color: shaded ? Colors.black.withOpacity(0.025) : null,
+      padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
       child: Row(
         children: [
           Expanded(
-            child: Text(aVal,
-                textAlign: TextAlign.start,
-                style: TextStyle(
-                    color: aWins ? Colors.indigo : Colors.black87,
-                    fontWeight: (aWins || highlight) ? FontWeight.bold : FontWeight.normal)),
+            flex: 5,
+            child: Text(r.aVal,
+                textAlign: TextAlign.start, style: value(aWins, _colorA)),
           ),
           Expanded(
-            child: Text(label,
+            flex: 4,
+            child: Text(r.label.toUpperCase(),
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: highlight ? Colors.indigo.withOpacity(0.8) : Colors.grey,
-                    fontWeight: highlight ? FontWeight.bold : FontWeight.normal,
-                    fontSize: 12)),
+                style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 10,
+                    letterSpacing: 0.8,
+                    fontWeight: FontWeight.bold)),
           ),
           Expanded(
-            child: Text(bVal,
-                textAlign: TextAlign.end,
-                style: TextStyle(
-                    color: bWins ? Colors.pink : Colors.black87,
-                    fontWeight: (bWins || highlight) ? FontWeight.bold : FontWeight.normal)),
+            flex: 5,
+            child: Text(r.bVal,
+                textAlign: TextAlign.end, style: value(bWins, _colorB)),
           ),
         ],
       ),
     );
-
-    if (highlight) {
-      return Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withOpacity(0.06),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.indigo.withOpacity(0.12), width: 1),
-        ),
-        child: rowWidget,
-      );
-    }
-
-    return rowWidget;
   }
 
-  Widget _buildOverallEdge(Player a, Player b) {
-    int aScore = 0, bScore = 0;
-    void check(num? aV, num? bV, {bool lowerBetter = false}) {
-      if (aV == null || bV == null) return;
-      if (lowerBetter) {
-        if (aV < bV) aScore++;
-        if (bV < aV) bScore++;
-      } else {
-        if (aV > bV) aScore++;
-        if (bV > aV) bScore++;
-      }
-    }
+  // ── Event breakdown: past meetings ─────────────────────────────
+  Widget _buildEventBreakdown(Player a) {
+    const hdr = TextStyle(
+        color: Colors.grey,
+        fontSize: 10,
+        letterSpacing: 0.8,
+        fontWeight: FontWeight.bold);
+    final history = _h2h!.history;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('EVENT BREAKDOWN'),
+        const SizedBox(height: 12),
+        GlassContainer(
+          borderRadius: 16,
+          opacity: 0.1,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 6, 14, 8),
+                child: Row(
+                  children: [
+                    SizedBox(width: 44, child: Text('YEAR', style: hdr)),
+                    Expanded(child: Text('EVENT / ROUND', style: hdr)),
+                    Text('WINNER / SCORE', style: hdr),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: Colors.black.withOpacity(0.06)),
+              for (var i = 0; i < history.length; i++)
+                _buildMatchRow(history[i], a, shaded: i.isOdd),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-    check(a.ranking, b.ranking, lowerBetter: true);
-    check(a.highestRanking, b.highestRanking, lowerBetter: true);
+  Widget _buildMatchRow(H2HMatch m, Player a, {bool shaded = false}) {
+    final winColor = m.winnerId == a.id ? _colorA : _colorB;
+    final parts = m.winnerName.trim().split(' ');
+    final shortName = parts.length > 1
+        ? '${parts.first[0]}. ${parts.sublist(1).join(' ')}'
+        : m.winnerName;
 
-    final pctA = (a.wins + a.losses) > 0 ? (a.wins / (a.wins + a.losses)) : 0;
-    final pctB = (b.wins + b.losses) > 0 ? (b.wins / (b.wins + b.losses)) : 0;
-    check(pctA, pctB);
-    check(a.wins, b.wins);
-
-    String winnerName = aScore > bScore
-        ? a.name
-        : bScore > aScore
-            ? b.name
-            : "Even Match!";
-    Color winnerColor = aScore > bScore
-        ? Colors.indigo
-        : bScore > aScore
-            ? Colors.pink
-            : Colors.grey;
-
-    return GlassContainer(
-      borderRadius: 16,
-      opacity: 0.1,
-      padding: const EdgeInsets.all(20),
+    return Container(
+      color: shaded ? Colors.black.withOpacity(0.025) : null,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
-          Icon(Icons.emoji_events, color: winnerColor, size: 40),
-          const SizedBox(width: 16),
+          SizedBox(
+            width: 44,
+            child: Text('${m.year}',
+                style: const TextStyle(
+                    color: _ink, fontSize: 13, fontWeight: FontWeight.bold)),
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('OVERALL EDGE',
-                    style: TextStyle(color: Colors.grey, fontSize: 10)),
-                Text(winnerName,
-                    style: TextStyle(
-                        color: winnerColor,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold)),
+                Text(m.event,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: _ink, fontSize: 13, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    _buildSurfaceChip(m.surface),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(m.round,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              const TextStyle(color: Colors.grey, fontSize: 11)),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
-          Text('$aScore - $bScore',
-              style: const TextStyle(
-                  color: Color(0xFF1D1D1F),
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold)),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(shortName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: winColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+                const SizedBox(height: 3),
+                Text(m.score,
+                    style: const TextStyle(
+                        color: Colors.black54, fontSize: 11)),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSurfaceChip(String surface) {
+    final color = switch (surface.toLowerCase()) {
+      'clay' => const Color(0xFFC0622F),
+      'grass' => const Color(0xFF2E7D32),
+      _ => const Color(0xFF1E6FD9),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(surface,
+          style: TextStyle(
+              color: color, fontSize: 10, fontWeight: FontWeight.bold)),
     );
   }
 
@@ -1123,4 +1220,15 @@ class _Avatar extends StatelessWidget {
                 fontWeight: FontWeight.bold,
                 fontSize: size * 0.4)));
   }
+}
+
+class _BioRow {
+  final String label;
+  final String aVal;
+  final String bVal;
+  final num? aNum;
+  final num? bNum;
+  final bool lowerIsBetter;
+  const _BioRow(this.label, this.aVal, this.bVal,
+      {this.aNum, this.bNum, this.lowerIsBetter = false});
 }
