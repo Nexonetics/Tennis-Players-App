@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Clock, Info, Loader2, Search, AlertTriangle, RefreshCw } from 'lucide-react';
+import { ChevronDown, Clock, Info, Loader2, Lock, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { AdminAuthError, getCollegeBasketball, refreshCollegeBasketball } from '@/lib/localDataService';
 import { useSports } from '@/context/SportsContext';
 import { findRecordOddsMismatch, predictGame, type GamePrediction, type Side } from '@/lib/cbbModel';
@@ -20,7 +20,7 @@ import {
   type CbbLiveScore,
   type EspnCbbGame,
 } from '@/lib/cbbLiveScores';
-import type { CbbGame, CbbGameSide, CbbLeague, CbbTeam, CollegeBasketballData } from '@/types';
+import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketballData } from '@/types';
 
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
 // so games that tipped off long ago are almost certainly over.
@@ -67,13 +67,12 @@ const other = (side: 'home' | 'away') => (side === 'home' ? 'away' : 'home');
 /** Record win %: 4-1 -> "80%". */
 const recordPct = (p: number) => `${Math.round(p * 100)}%`;
 
-// Team | Spread | Best ML
-const TEAM_GRID =
-  'grid grid-cols-[minmax(0,1fr)_3.5rem_4.5rem] sm:grid-cols-[minmax(0,1fr)_5rem_7rem] gap-2 sm:gap-4';
-// Team | Score | Spread | Best ML, once ESPN has a live or final score. Tighter on phones
-// so the team name keeps its room.
-const TEAM_GRID_SCORED =
-  'grid grid-cols-[minmax(0,1fr)_2.25rem_3rem_4rem] sm:grid-cols-[minmax(0,1fr)_4rem_5rem_7rem] gap-1.5 sm:gap-4';
+// Team rows: Team, plus Score once ESPN has a live or final score. The odds sit in their own frame.
+const TEAM_GRID = 'grid grid-cols-[minmax(0,1fr)] gap-2 sm:gap-4';
+const TEAM_GRID_SCORED = 'grid grid-cols-[minmax(0,1fr)_3rem] sm:grid-cols-[minmax(0,1fr)_4rem] gap-2 sm:gap-4';
+// Pre-match odds frame: Team | Spread | Moneyline | Total. Tighter on phones so the team name keeps its room.
+const ODDS_GRID =
+  'grid grid-cols-[minmax(0,1fr)_3rem_3.75rem_3.75rem] sm:grid-cols-[minmax(0,1fr)_5rem_6.5rem_6rem] gap-1.5 sm:gap-4 items-center';
 
 type ScoreTone = 'lead' | 'trail' | 'win' | 'lose' | 'even';
 
@@ -95,27 +94,18 @@ function scoreTone(live: CbbLiveScore, side: 'home' | 'away'): ScoreTone {
 function TeamRow({
   side,
   venue,
-  spread,
-  moneyline,
   mismatch = false,
   live,
-  muted = false,
 }: {
   side: CbbGameSide;
   venue: 'home' | 'away';
-  spread?: number | null;
-  moneyline: { price: number; book: string } | null;
   /** Records and moneyline disagree: better record is the underdog, worse record the favourite. */
   mismatch?: boolean;
   /** Live or final score from ESPN; adds the Score column. */
   live?: CbbLiveScore;
-  /** The game has started, so the spread and moneyline are stale pre-game lines: greyed out. */
-  muted?: boolean;
 }) {
   const name = side.short_name || side.name;
   const score = live ? live[venue] : null;
-  const lineClass = muted ? 'text-slate-400' : 'text-slate-900';
-  const lineTitle = muted ? 'Pre-game line' : undefined;
   return (
     <div
       className={`${live ? TEAM_GRID_SCORED : TEAM_GRID} items-center py-2.5 ${
@@ -170,19 +160,88 @@ function TeamRow({
         </div>
       )}
 
-      <div className="text-center" title={lineTitle}>
-        <div className={`font-extrabold ${lineClass} text-sm sm:text-base tabular-nums`}>{formatSpread(spread)}</div>
+    </div>
+  );
+}
+
+/** Best price among the books quoting the consensus total, for one side of it. */
+function bestTotalPrice(game: CbbGame, side: 'over' | 'under'): number | null {
+  const prices = game.books
+    .map((b) => b.total?.[side])
+    .filter((t): t is CbbPrice => !!t && t.point === game.consensus_total)
+    .map((t) => t.price);
+  return prices.length > 0 ? Math.max(...prices) : null;
+}
+
+/**
+ * Spread, moneyline and total in one frame, labelled as pre-match: these lines are set before tip-off and
+ * never move during the game. `locked`: the game has started, so they're greyed out.
+ */
+function PreMatchOdds({ game, locked }: { game: CbbGame; locked: boolean }) {
+  const total = game.consensus_total;
+  if (!game.consensus_spread && !game.best_moneyline.away && !game.best_moneyline.home && total === null) return null;
+
+  const value = `font-extrabold text-[13px] sm:text-base tabular-nums ${locked ? 'text-slate-400' : 'text-slate-900'}`;
+  const sub = `text-[10px] font-medium truncate ${locked ? 'text-slate-300' : 'text-slate-400'}`;
+  const StatusIcon = locked ? Lock : Clock;
+
+  return (
+    <section
+      aria-label="Pre-match odds"
+      title="Odds set before the game. They do not update during play."
+      className={`mt-3 rounded-2xl border border-slate-200 overflow-hidden ${locked ? 'bg-slate-50/60' : 'bg-white'}`}
+    >
+      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 bg-slate-50 border-b border-slate-200">
+        <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+          <StatusIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          Pre-match odds
+        </span>
+        <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-500 whitespace-nowrap">
+          {locked ? 'Locked at tip-off · Not live' : 'Not live'}
+        </span>
       </div>
 
-      <div className="text-center" title={lineTitle}>
-        <div className={`font-extrabold ${lineClass} text-sm sm:text-base tabular-nums`}>{formatOdds(moneyline?.price)}</div>
-        {moneyline && (
-          <div className={`text-[10px] font-medium truncate ${muted ? 'text-slate-300' : 'text-slate-400'}`}>
-            {moneyline.book}
-          </div>
-        )}
+      <div className="px-2.5 sm:px-4 pb-1">
+        <div className={`${ODDS_GRID} pt-2 text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
+          <span>Team</span>
+          <span className="text-center">Spread</span>
+          <span className="text-center">
+            <span className="sm:hidden">ML</span>
+            <span className="hidden sm:inline">Moneyline</span>
+          </span>
+          <span className="text-center">
+            <span className="sm:hidden">O/U</span>
+            <span className="hidden sm:inline">Total</span>
+          </span>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {(['away', 'home'] as const).map((side) => {
+            const ml = game.best_moneyline[side];
+            const ou = side === 'away' ? 'over' : 'under';
+            const ouPrice = total !== null ? bestTotalPrice(game, ou) : null;
+            return (
+              <div key={side} className={`${ODDS_GRID} py-2`}>
+                <div className="flex items-center gap-2 min-w-0">
+                  <TeamLogo src={game[side].logo} name={teamName(game, side)} size={20} />
+                  <span className="text-xs sm:text-sm font-bold text-slate-700 truncate">{teamName(game, side)}</span>
+                </div>
+                <div className="text-center">
+                  <div className={value}>{formatSpread(game.consensus_spread?.[side])}</div>
+                </div>
+                <div className="text-center min-w-0">
+                  <div className={value}>{formatOdds(ml?.price)}</div>
+                  {ml && <div className={sub}>{ml.book}</div>}
+                </div>
+                <div className="text-center min-w-0">
+                  <div className={`${value} whitespace-nowrap`}>{total !== null ? `${ou === 'over' ? 'O' : 'U'} ${total}` : '—'}</div>
+                  {ouPrice !== null && <div className={sub}>{formatOdds(ouPrice)}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -281,7 +340,6 @@ function LiveStatus({ live }: { live: CbbLiveScore }) {
           {live.status || (live.state === 'final' ? 'Final' : 'Not played')}
         </span>
       )}
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 whitespace-nowrap">Pre-game lines</span>
     </span>
   );
 }
@@ -358,48 +416,37 @@ function GameCard({
           ) : (
             started && (
               <span className="w-fit text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 whitespace-nowrap">
-                Started · pre-game lines
+                Started
               </span>
             )
           )}
           {upset && <UpsetBadge game={game} upset={upset} />}
         </div>
-        {game.consensus_total !== null && (
-          <span
-            title={linesMuted ? 'Pre-game total' : undefined}
-            className={`text-xs font-bold bg-slate-50 border border-slate-100 rounded-full px-2.5 py-1 shrink-0 ${
-              linesMuted ? 'text-slate-400' : 'text-slate-700'
-            }`}
-          >
-            O/U {game.consensus_total}
-          </span>
-        )}
       </div>
 
       <div className="mt-2">
         <div className="min-w-0">
-          <div className={`${scored ? TEAM_GRID_SCORED : TEAM_GRID} text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
-            <span>Team</span>
-            {scored && <span className="text-center">Score</span>}
-            <span className="text-center">Spread</span>
-            <span className="text-center">Best ML</span>
-          </div>
+          {scored && (
+            <div className={`${TEAM_GRID_SCORED} text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
+              <span>Team</span>
+              <span className="text-center">Score</span>
+            </div>
+          )}
           <div className="divide-y divide-slate-100">
             {(['away', 'home'] as const).map((side) => (
               <TeamRow
                 key={side}
                 side={game[side]}
                 venue={side}
-                spread={game.consensus_spread?.[side]}
-                moneyline={game.best_moneyline[side]}
                 mismatch={mismatch !== null}
                 live={scored}
-                muted={linesMuted}
               />
             ))}
           </div>
         </div>
       </div>
+
+      <PreMatchOdds game={game} locked={linesMuted} />
 
       {mismatch && (
         <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
