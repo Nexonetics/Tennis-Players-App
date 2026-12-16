@@ -25,6 +25,7 @@ import 'screens/football_team_compare_screen.dart';
 import 'screens/basketball_team_compare_screen.dart';
 import 'services/notification_service.dart';
 import 'widgets/glass_widgets.dart';
+import 'widgets/notification_permission_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -104,6 +105,17 @@ class _MainNavigationState extends State<MainNavigation> {
   void initState() {
     super.initState();
     NotificationService.instance.setOnNotificationTap(_handleNotificationTap);
+    _maybeShowNotificationPrimer();
+  }
+
+  Future<void> _maybeShowNotificationPrimer() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    final shouldShow =
+        await NotificationService.instance.shouldShowPrePermissionPrompt();
+    if (shouldShow && mounted) {
+      await showNotificationPrimerSheet(context);
+    }
   }
 
   void _handleNotificationTap(Map<String, dynamic> data) {
@@ -411,6 +423,26 @@ class _MainNavigationState extends State<MainNavigation> {
           Text(isCollegeOdds ? 'College Odds' : currentSport.name),
         ],
       ),
+      actions: [
+        if (NotificationService.instance.isSupportedPlatform)
+          ValueListenableBuilder<AuthorizationStatus>(
+            valueListenable: NotificationService.instance.permissionStatus,
+            builder: (context, status, _) {
+              final isEnabled = status == AuthorizationStatus.authorized ||
+                  status == AuthorizationStatus.provisional;
+              return IconButton(
+                tooltip: 'Notification Preferences',
+                icon: Icon(
+                  isEnabled
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_none_rounded,
+                  color: isEnabled ? _kBrandPink : const Color(0xFF64748B),
+                ),
+                onPressed: () => showNotificationPreferencesSheet(context),
+              );
+            },
+          ),
+      ],
     );
   }
 }
