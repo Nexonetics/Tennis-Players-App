@@ -5,11 +5,11 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, ValueNotifier, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../firebase_options.dart';
 import 'api_service.dart';
+import 'logging_http_client.dart';
 
 /// Top-level background message handler required by Firebase Messaging.
 /// Runs in its own isolate when the app is in the background or terminated.
@@ -183,10 +183,15 @@ class NotificationService {
   Future<void> _completeFcmSetup() async {
     if (_fcmRegistered) return;
     _fcmRegistered = true;
-    await _messaging.register();
-    final enabledTopics = await getEnabledTopics();
-    for (final topic in enabledTopics) {
-      await subscribeToTopic(topic);
+    try {
+      await _messaging.register();
+      final enabledTopics = await getEnabledTopics();
+      for (final topic in enabledTopics) {
+        await subscribeToTopic(topic);
+      }
+    } catch (e) {
+      _fcmRegistered = false;
+      debugPrint('FCM registration error: $e');
     }
   }
 
@@ -297,7 +302,7 @@ class NotificationService {
       final uri =
           Uri.parse('${ApiService.baseUrl}/api/notifications/register-token');
 
-      await http
+      await LoggingHttpClient.instance
           .post(
             uri,
             headers: {'Content-Type': 'application/json'},
@@ -307,7 +312,7 @@ class NotificationService {
               'topics': enabledTopics.toList(),
             }),
           )
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 15));
     } catch (e) {
       debugPrint('FCM token backend sync skipped/failed: $e');
     }

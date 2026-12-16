@@ -50,19 +50,18 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyAekRbFZz64FnkGE1TG4M3axIEPEdbZj_c',
-    appId: '1:973850913191:android:43d80e2bccaccded582e82',
-    messagingSenderId: '973850913191',
-    projectId: 'sports-app-bd767',
-    storageBucket: 'sports-app-bd767.firebasestorage.app',
+    apiKey: 'AIzaSyBGAfdyVMZCkccaBmkBusb81WA8jQiILK0',
+    appId: '1:734526072926:android:2a3f3250995d7d22f9accf',
+    messagingSenderId: '734526072926',
+    projectId: 'sports-app-2c033',
+    storageBucket: 'sports-app-2c033.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyB2QU0AKdPiENWgzKpD44XTOz1hUFHlRLw',
-    appId: '1:973850913191:ios:d12851225fa2485b582e82',
-    messagingSenderId: '973850913191',
-    projectId: 'sports-app-bd767',
-    storageBucket: 'sports-app-bd767.firebasestorage.app',
+    apiKey: 'AIzaSyDvWG1TtvuysvXPgiOmaKu_dAgG35ceVu8',
+    appId: '1:734526072926:ios:ec5561bb973a1535f9accf',
+    messagingSenderId: '734526072926',
+    projectId: 'sports-app-2c033',
+    storageBucket: 'sports-app-2c033.firebasestorage.app',
     iosBundleId: 'com.example.frontend',
   );
 }

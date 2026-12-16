@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../models/college_basketball.dart';
+import 'logging_http_client.dart';
 
 const String _espnScoreboardBase =
     'https://site.api.espn.com/apis/site/v2/sports/basketball';
@@ -321,8 +322,8 @@ class CbbLiveScoresService {
   final bool _ownsClient;
 
   CbbLiveScoresService({http.Client? client})
-      : _client = client ?? http.Client(),
-        _ownsClient = client == null;
+      : _client = client ?? LoggingHttpClient.instance,
+        _ownsClient = false;
 
   Future<List<EspnCbbGame>> fetchScoreboard(String slug, String day) async {
     final uri = Uri.parse(

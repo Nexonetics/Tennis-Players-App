@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:http/http.dart' as http;
 import '../models/college_basketball.dart';
+import 'logging_http_client.dart';
 
 const String _defaultCbbApiUrl =
     'https://nc63xjpnqlcdhyektcwmj2lwgy0agsbh.lambda-url.us-east-1.on.aws';
@@ -54,8 +55,8 @@ class CollegeBasketballService {
                   defaultValue: _defaultCbbApiUrl,
                 ))
             .replaceAll(RegExp(r'/+$'), ''),
-        _client = client ?? http.Client(),
-        _ownsClient = client == null,
+        _client = client ?? LoggingHttpClient.instance,
+        _ownsClient = false,
         _bundle = bundle ?? rootBundle;
 
   Future<CollegeBasketballData?> fetchFromBackend() async {

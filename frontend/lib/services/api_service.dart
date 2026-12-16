@@ -2,34 +2,31 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
-import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../models/player.dart';
 import '../models/tt_player.dart';
 import '../models/football_national_team.dart';
 import '../models/basketball_national_team.dart';
 import '../models/basketball_club.dart';
 import '../widgets/ranking_graph.dart';
+import 'logging_http_client.dart';
 
 class ApiService {
+  static final http.Client _client = LoggingHttpClient.instance;
+
   // Toggle Switch: set to false to use the backend service by default.
   // Local JSON exports are stale and contain duplicate ranking entries.
   static bool useLocalDatabase = true;
 
+  static const String _defaultApiUrl =
+      'https://nc63xjpnqlcdhyektcwmj2lwgy0agsbh.lambda-url.us-east-1.on.aws';
+
   static String get baseUrl {
-    if (kIsWeb) {
-      final host = Uri.base.host;
-      if (host == 'localhost' || host == '127.0.0.1') {
-        return 'http://localhost:8000';
-      }
-      return 'https://tennis-players-app.onrender.com';
+    const override = String.fromEnvironment('API_URL', defaultValue: '');
+    if (override.isNotEmpty) {
+      return override.replaceAll(RegExp(r'/+$'), '');
     }
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      // Physical Android device on LAN
-      return 'http://192.168.29.84:8000';
-    }
-    // iOS simulator, macOS, Linux, Windows desktop
-    return 'http://localhost:8000';
+    return _defaultApiUrl;
   }
 
 
@@ -438,7 +435,7 @@ class ApiService {
     return _tryRemote(
       () async {
         final genderParam = gender != null ? '&gender=$gender' : '';
-        final response = await http.get(
+        final response = await _client.get(
           Uri.parse('$baseUrl/players/?page=$page&size=$size$genderParam'),
         );
         if (response.statusCode == 200) {
@@ -463,7 +460,7 @@ class ApiService {
     return _tryRemote(
       () async {
         final genderParam = gender != null ? '&gender=$gender' : '';
-        final response = await http.get(
+        final response = await _client.get(
           Uri.parse(
               '$baseUrl/players/search?q=$query&page=$page&size=$size$genderParam'),
         );
@@ -483,7 +480,7 @@ class ApiService {
 
     return _tryRemote(
       () async {
-        final response = await http.get(Uri.parse('$baseUrl/players/$id'));
+        final response = await _client.get(Uri.parse('$baseUrl/players/$id'));
         if (response.statusCode == 200) {
           return Player.fromJson(json.decode(response.body));
         }
@@ -607,7 +604,7 @@ class ApiService {
         history: history,
       );
     } else {
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$baseUrl/players/h2h/$p1Id/$p2Id'),
       );
       if (response.statusCode == 200) {
@@ -626,7 +623,7 @@ class ApiService {
     return _tryRemote(
       () async {
         final genderParam = gender != null ? '&gender=$gender' : '';
-        final response = await http.get(
+        final response = await _client.get(
           Uri.parse('$baseUrl/players/top?limit=$limit$genderParam'),
         );
         if (response.statusCode == 200) {
@@ -654,7 +651,7 @@ class ApiService {
       () async {
         var url = '$baseUrl/tt-players/?page=$page&size=$size';
         if (gender != null) url += '&gender=$gender';
-        final response = await http.get(Uri.parse(url));
+        final response = await _client.get(Uri.parse(url));
         if (response.statusCode == 200) {
           return TtPlayerListResponse.fromJson(json.decode(response.body));
         }
@@ -679,7 +676,7 @@ class ApiService {
       () async {
         var url = '$baseUrl/tt-players/search?q=$query&page=$page&size=$size';
         if (gender != null) url += '&gender=$gender';
-        final response = await http.get(Uri.parse(url));
+        final response = await _client.get(Uri.parse(url));
         if (response.statusCode == 200) {
           return TtPlayerListResponse.fromJson(json.decode(response.body));
         }
@@ -697,7 +694,7 @@ class ApiService {
 
     return _tryRemote(
       () async {
-        final response = await http.get(Uri.parse('$baseUrl/tt-players/$id'));
+        final response = await _client.get(Uri.parse('$baseUrl/tt-players/$id'));
         if (response.statusCode == 200) {
           return TableTennisPlayer.fromJson(json.decode(response.body));
         }
@@ -719,7 +716,7 @@ class ApiService {
       () async {
         var url = '$baseUrl/tt-players/top?limit=$limit';
         if (gender != null) url += '&gender=$gender';
-        final response = await http.get(Uri.parse(url));
+        final response = await _client.get(Uri.parse(url));
         if (response.statusCode == 200) {
           final List data = json.decode(response.body);
           return data.map((i) => TableTennisPlayer.fromJson(i)).toList();
@@ -806,7 +803,7 @@ class ApiService {
           items: items, total: total, page: page, size: size);
     } else {
       final categoryParam = category != null ? '&category=$category' : '';
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse(
           '$baseUrl/football-national-teams/search?q=$query&page=$page&size=$size$categoryParam',
         ),
@@ -885,7 +882,7 @@ class ApiService {
     return _tryRemote(
       () async {
         final response =
-            await http.get(Uri.parse('$baseUrl/football-national-teams/$id'));
+            await _client.get(Uri.parse('$baseUrl/football-national-teams/$id'));
         if (response.statusCode == 200) {
           return FootballNationalTeam.fromJson(json.decode(response.body));
         }
@@ -920,7 +917,7 @@ class ApiService {
           items: items, total: total, page: page, size: size);
     } else {
       final categoryParam = category != null ? '&category=$category' : '';
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse(
             '$baseUrl/football-national-teams/?page=$page&size=$size$categoryParam'),
       );
@@ -961,7 +958,7 @@ class ApiService {
           items: items, total: total, page: page, size: size);
     } else {
       final categoryParam = category != null ? '&category=$category' : '';
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse(
             '$baseUrl/basketball-clubs?page=$page&size=$size$categoryParam'),
       );
@@ -1011,7 +1008,7 @@ class ApiService {
           items: items, total: total, page: page, size: size);
     } else {
       final categoryParam = category != null ? '&category=$category' : '';
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse(
           '$baseUrl/basketball-clubs/search?q=$query&page=$page&size=$size$categoryParam',
         ),
@@ -1033,7 +1030,7 @@ class ApiService {
       );
     } else {
       final response =
-          await http.get(Uri.parse('$baseUrl/basketball-clubs/$id'));
+          await _client.get(Uri.parse('$baseUrl/basketball-clubs/$id'));
       if (response.statusCode == 200) {
         return BasketballClub.fromJson(json.decode(response.body));
       } else {
@@ -1063,7 +1060,7 @@ class ApiService {
       return list.take(limit).toList();
     } else {
       final categoryParam = category != null ? '&category=$category' : '';
-      final response = await http.get(
+      final response = await _client.get(
         Uri.parse('$baseUrl/basketball-clubs/top?limit=$limit$categoryParam'),
       );
       if (response.statusCode == 200) {
@@ -1085,7 +1082,7 @@ class ApiService {
     return _tryRemote<BasketballNationalTeamListResponse>(
       () async {
         final categoryParam = category != null ? '&category=$category' : '';
-        final response = await http.get(
+        final response = await _client.get(
           Uri.parse(
               '$baseUrl/basketball-national-teams/?page=$page&size=$size$categoryParam'),
         );
@@ -1131,7 +1128,7 @@ class ApiService {
     return _tryRemote<BasketballNationalTeamListResponse>(
       () async {
         final categoryParam = category != null ? '&category=$category' : '';
-        final response = await http.get(
+        final response = await _client.get(
           Uri.parse(
             '$baseUrl/basketball-national-teams/search?q=$query&page=$page&size=$size$categoryParam',
           ),
@@ -1181,7 +1178,7 @@ class ApiService {
     return _tryRemote<BasketballNationalTeam>(
       () async {
         final response =
-            await http.get(Uri.parse('$baseUrl/basketball-national-teams/$id'));
+            await _client.get(Uri.parse('$baseUrl/basketball-national-teams/$id'));
         if (response.statusCode == 200) {
           return BasketballNationalTeam.fromJson(json.decode(response.body));
         }
