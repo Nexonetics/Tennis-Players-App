@@ -157,6 +157,9 @@ export interface CbbTeam {
   ppg: number | null;
   opp_ppg: number | null;
   point_diff: number | null;
+  /** Tennis players only: ESPN singles ranking and points. */
+  rank?: number | null;
+  points?: number | null;
 }
 
 export interface CbbGameSide {
@@ -171,6 +174,9 @@ export interface CbbGameSide {
   streak?: string | null;
   ppg?: number | null;
   opp_ppg?: number | null;
+  /** Tennis: ESPN singles ranking and points. */
+  rank?: number | null;
+  points?: number | null;
 }
 
 export interface CbbPrice {
@@ -190,6 +196,8 @@ export interface CbbBookLine {
 export interface CbbGame {
   id: string;
   commence_time: string;
+  /** Odds API sport title, e.g. "ATP Australian Open" (tennis cards show it). */
+  tournament?: string | null;
   home: CbbGameSide;
   away: CbbGameSide;
   best_moneyline: {
@@ -220,6 +228,6 @@ export interface CollegeBasketballData {
   sources: { odds: string; records: string };
   regions: string;
   markets: string[];
-  leagues: { men?: CbbLeague; women?: CbbLeague; nba?: CbbLeague; nfl?: CbbLeague };
+  leagues: { men?: CbbLeague; women?: CbbLeague; nba?: CbbLeague; nfl?: CbbLeague; atp?: CbbLeague; wta?: CbbLeague };
   odds_api_credits?: { remaining: number | null; used: number | null };
 }

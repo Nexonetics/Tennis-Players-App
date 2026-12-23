@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Clock, Info, Loader2, Lock, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { AdminAuthError, getCollegeBasketball, getProOdds, refreshOdds, type OddsSport } from '@/lib/localDataService';
-import { useSports } from '@/context/SportsContext';
+import { useSports, type GenderType } from '@/context/SportsContext';
 import {
   findRecordOddsMismatch,
   modelSettingsFor,
@@ -101,6 +101,9 @@ function scoreTone(live: CbbLiveScore, side: 'home' | 'away'): ScoreTone {
   return mine > theirs ? 'lead' : mine < theirs ? 'trail' : 'even';
 }
 
+/** True on the tennis page: cards show players (rank, points, country) instead of teams. */
+const PlayersContext = createContext(false);
+
 function TeamRow({
   side,
   venue,
@@ -114,8 +117,11 @@ function TeamRow({
   /** Live or final score from ESPN; adds the Score column. */
   live?: CbbLiveScore;
 }) {
+  const players = useContext(PlayersContext);
   const name = side.short_name || side.name;
   const score = live ? live[venue] : null;
+  // Tennis shows the player's ranking where team sports show the win–loss record.
+  const tag = players ? (side.rank != null ? `#${side.rank}` : null) : side.record;
   return (
     <div
       className={`${live ? TEAM_GRID_SCORED : TEAM_GRID} items-center py-2.5 ${
@@ -127,10 +133,10 @@ function TeamRow({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-bold text-slate-900 text-sm sm:text-base truncate">{name}</span>
-            {side.record && (
+            {tag && (
               // With a score column, phones show the record on the second line instead.
               <span className={`text-xs sm:text-sm font-bold text-slate-500 shrink-0 ${live ? 'hidden sm:inline' : ''}`}>
-                ({side.record})
+                ({tag})
               </span>
             )}
             {mismatch && (
@@ -140,7 +146,17 @@ function TeamRow({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-slate-500 font-medium">
-            {side.team_id ? (
+            {players ? (
+              side.team_id ? (
+                <>
+                  {live && tag && <span className="sm:hidden font-bold text-slate-600">{tag}</span>}
+                  {side.points != null && <span>{side.points.toLocaleString()} pts</span>}
+                  {side.conference && <span>• {side.conference}</span>}
+                </>
+              ) : (
+                <span>Unranked (outside the top 150)</span>
+              )
+            ) : side.team_id ? (
               <>
                 {live && side.record && <span className="sm:hidden font-bold text-slate-600">{side.record}</span>}
                 <span>
@@ -188,6 +204,7 @@ function bestTotalPrice(game: CbbGame, side: 'over' | 'under'): number | null {
  * never move during the game. `locked`: the game has started, so they're greyed out.
  */
 function PreMatchOdds({ game, locked }: { game: CbbGame; locked: boolean }) {
+  const players = useContext(PlayersContext);
   const total = game.consensus_total;
   if (!game.consensus_spread && !game.best_moneyline.away && !game.best_moneyline.home && total === null) return null;
 
@@ -213,7 +230,7 @@ function PreMatchOdds({ game, locked }: { game: CbbGame; locked: boolean }) {
 
       <div className="px-2.5 sm:px-4 pb-1">
         <div className={`${ODDS_GRID} pt-2 text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
-          <span>Team</span>
+          <span>{players ? 'Player' : 'Team'}</span>
           <span className="text-center">Spread</span>
           <span className="text-center">
             <span className="sm:hidden">ML</span>
@@ -392,6 +409,7 @@ function GameCard({
   /** ESPN score once the game has tipped off. */
   live?: CbbLiveScore;
 }) {
+  const players = useContext(PlayersContext);
   const mismatch = findRecordOddsMismatch(game);
   const upset = findUpset(prediction, live);
   const [showPrediction, setShowPrediction] = useState(false);
@@ -421,6 +439,11 @@ function GameCard({
             <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             {formatTipoff(game.commence_time)}
           </span>
+          {players && game.tournament && (
+            <span className="w-fit text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 whitespace-nowrap">
+              {game.tournament}
+            </span>
+          )}
           {live ? (
             <LiveStatus live={live} />
           ) : (
@@ -438,8 +461,8 @@ function GameCard({
         <div className="min-w-0">
           {scored && (
             <div className={`${TEAM_GRID_SCORED} text-[10px] uppercase tracking-wider font-bold text-slate-400`}>
-              <span>Team</span>
-              <span className="text-center">Score</span>
+              <span>{players ? 'Player' : 'Team'}</span>
+              <span className="text-center">{players ? 'Sets' : 'Score'}</span>
             </div>
           )}
           <div className="divide-y divide-slate-100">
@@ -461,12 +484,20 @@ function GameCard({
       {mismatch && (
         <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
           <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" aria-hidden="true" />
-          <span>
-            Mismatch: {teamName(game, mismatch.side)} has the better record ({recordPct(mismatch.winPct[mismatch.side])}) but
-            is the underdog ({formatOdds(mismatch.price[mismatch.side])}); {teamName(game, other(mismatch.side))} has the
-            worse record ({recordPct(mismatch.winPct[other(mismatch.side)])}) but is the favourite (
-            {formatOdds(mismatch.price[other(mismatch.side)])}).
-          </span>
+          {mismatch.kind === 'rank' && mismatch.rank ? (
+            <span>
+              Mismatch: {teamName(game, mismatch.side)} is ranked higher (#{mismatch.rank[mismatch.side]}) but is the
+              underdog ({formatOdds(mismatch.price[mismatch.side])}); {teamName(game, other(mismatch.side))} is ranked lower
+              (#{mismatch.rank[other(mismatch.side)]}) but is the favourite ({formatOdds(mismatch.price[other(mismatch.side)])}).
+            </span>
+          ) : (
+            <span>
+              Mismatch: {teamName(game, mismatch.side)} has the better record ({recordPct(mismatch.winPct[mismatch.side])}) but
+              is the underdog ({formatOdds(mismatch.price[mismatch.side])}); {teamName(game, other(mismatch.side))} has the
+              worse record ({recordPct(mismatch.winPct[other(mismatch.side)])}) but is the favourite (
+              {formatOdds(mismatch.price[other(mismatch.side)])}).
+            </span>
+          )}
         </p>
       )}
 
@@ -479,7 +510,7 @@ function GameCard({
         )}
         {prediction && prediction.factors.length > 0 && (
           <button onClick={() => setShowAnalysis((v) => !v)} aria-expanded={showAnalysis} className={toggleClass}>
-            {showAnalysis ? 'Hide' : 'Show'} win–loss analysis
+            {showAnalysis ? 'Hide' : 'Show'} {players ? 'analysis' : 'win–loss analysis'}
             <ChevronDown className={`w-4 h-4 transition-transform ${showAnalysis ? 'rotate-180' : ''}`} />
           </button>
         )}
@@ -705,7 +736,7 @@ function UpcomingGames({
     return open.filter((g) => !onBoard.has(g.id)).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
   }, [scoreboard, league]);
   const noLinesSection = (
-    <NoLinesGames games={noLines} teamsById={teamsById} college={league.odds_sport_key.includes('ncaab')} />
+    <NoLinesGames games={noLines} teamsById={teamsById} note={noLinesNote(league.odds_sport_key)} />
   );
 
   const showFinishedButton = (
@@ -720,7 +751,9 @@ function UpcomingGames({
         <div className={EMPTY_CARD_CLASS}>
           <p className="text-slate-700 font-semibold">No {league.title} betting lines are posted right now.</p>
           <p className="text-slate-500 text-sm mt-1">
-            The Odds API has no active games for this league. Team records are still current — see the Team Records tab.
+            {league.odds_sport_key.startsWith('tennis')
+              ? 'The Odds API only has tennis odds while a Grand Slam, Masters or bigger 500 event is being played; they appear here once the next one starts. Rankings are still current — see the Rankings tab.'
+              : 'The Odds API has no active games for this league. Team records are still current — see the Team Records tab.'}
           </p>
           {showFinishedButton}
         </div>
@@ -843,15 +876,25 @@ function UpcomingGames({
   );
 }
 
+function noLinesNote(oddsSportKey: string): string {
+  if (oddsSportKey.includes('ncaab')) {
+    return 'Other Division I games from ESPN. Sportsbooks often skip games against non-Division I teams, and lines can appear closer to tip-off.';
+  }
+  if (oddsSportKey.startsWith('tennis')) {
+    return 'Other singles matches from ESPN. The Odds API only covers the bigger tournaments, and lines can appear closer to the match.';
+  }
+  return 'Games on ESPN’s schedule that weren’t in the latest odds pull. Lines usually appear closer to the game.';
+}
+
 /** ESPN Division I games (upcoming or live) that aren't on the odds board. */
 function NoLinesGames({
   games,
   teamsById,
-  college,
+  note,
 }: {
   games: EspnCbbGame[];
   teamsById: Map<string, CbbTeam>;
-  college: boolean;
+  note: string;
 }) {
   if (games.length === 0) return null;
   return (
@@ -861,9 +904,7 @@ function NoLinesGames({
           More games without betting lines <span className="text-slate-400 tabular-nums">{games.length}</span>
         </h3>
         <p className="text-xs text-slate-500 font-medium">
-          {college
-            ? 'Other Division I games from ESPN. Sportsbooks often skip games against non-Division I teams, and lines can appear closer to tip-off.'
-            : 'Games on ESPN’s schedule that weren’t in the latest odds pull. Lines usually appear closer to the game.'}
+          {note}
         </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1187,6 +1228,57 @@ interface MismatchEntry {
   started: boolean;
 }
 
+/** Tennis "Rankings" tab: ESPN's top-150 singles ranking, searchable. */
+function RankingsView({ league }: { league: CbbLeague }) {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const shown = league.teams.filter(
+    (p) => !q || p.name.toLowerCase().includes(q) || (p.conference ?? '').toLowerCase().includes(q)
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <label className="flex items-center gap-2 bg-white border border-slate-200 rounded-full px-4 py-2.5 sm:py-2 shadow-xs sm:w-72 focus-within:border-brand-pink/50 focus-within:ring-2 focus-within:ring-brand-pink/15">
+        <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search player or country"
+          aria-label="Search rankings"
+          className="flex-1 bg-transparent text-base sm:text-sm outline-none placeholder:text-slate-400 min-w-0"
+        />
+      </label>
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+            <tr>
+              <th className="px-3 py-2.5 text-left w-14">Rank</th>
+              <th className="px-3 py-2.5 text-left">Player</th>
+              <th className="px-3 py-2.5 text-left hidden sm:table-cell">Country</th>
+              <th className="px-3 py-2.5 text-right">Points</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {shown.map((p) => (
+              <tr key={p.id}>
+                <td className="px-3 py-2.5 font-bold text-slate-500 tabular-nums">{p.rank ?? '—'}</td>
+                <td className="px-3 py-2.5">
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <TeamLogo src={p.logo} name={p.name} size={24} />
+                    <span className="font-bold text-slate-900 truncate">{p.name}</span>
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 text-slate-600 hidden sm:table-cell">{p.conference ?? '—'}</td>
+                <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{p.points?.toLocaleString() ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {shown.length === 0 && <p className="p-6 text-center text-sm text-slate-500">No players match “{query}”.</p>}
+      </div>
+    </div>
+  );
+}
+
 function StandingsView({ league }: { league: CbbLeague }) {
   const [query, setQuery] = useState('');
   const [conference, setConference] = useState('All');
@@ -1325,13 +1417,21 @@ const SPORT_CONFIG: Record<OddsSport, { title: string; dataLabel: string }> = {
   'college-basketball': { title: 'College Basketball Odds', dataLabel: 'college basketball' },
   nba: { title: 'NBA Odds', dataLabel: 'NBA' },
   nfl: { title: 'NFL Odds', dataLabel: 'NFL' },
+  tennis: { title: 'Tennis Odds', dataLabel: 'tennis' },
 };
 
 /** The odds page for one sport: College Basketball (men + women), NBA or NFL. */
 export function OddsBoard({ sport }: { sport: OddsSport }) {
   const config = SPORT_CONFIG[sport];
   const isCollege = sport === 'college-basketball';
+  const players = sport === 'tennis';
   const { gender, setGender } = useSports();
+  // College: Men / Women. Tennis: ATP / WTA (stored as the same Men / Women choice).
+  const leagueToggle: [GenderType, string][] | null = isCollege
+    ? [['Men', 'Men'], ['Women', 'Women']]
+    : players
+      ? [['Men', 'ATP'], ['Women', 'WTA']]
+      : null;
   const [data, setData] = useState<CollegeBasketballData | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'games' | 'teams' | 'alerts'>('games');
@@ -1374,7 +1474,16 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
     };
   }, [sport]);
 
-  const league = isCollege ? (gender === 'Women' ? data?.leagues.women : data?.leagues.men) : data?.leagues[sport];
+  const league =
+    sport === 'college-basketball'
+      ? gender === 'Women'
+        ? data?.leagues.women
+        : data?.leagues.men
+      : sport === 'tennis'
+        ? gender === 'Women'
+          ? data?.leagues.wta
+          : data?.leagues.atp
+        : data?.leagues[sport];
 
   return (
     <div className="flex flex-col gap-5 sm:gap-6 w-full max-w-6xl mx-auto pb-12">
@@ -1387,7 +1496,7 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
             {(
               [
                 ['games', 'Games & Odds'],
-                ['teams', 'Team Records'],
+                ['teams', players ? 'Rankings' : 'Team Records'],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -1405,9 +1514,9 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between md:justify-end gap-2.5">
-            {isCollege && (
+            {leagueToggle && (
               <div className="flex bg-white rounded-full p-1 border border-slate-200 shadow-xs">
-                {(['Men', 'Women'] as const).map((g) => (
+                {leagueToggle.map(([g, label]) => (
                   <button
                     key={g}
                     type="button"
@@ -1417,7 +1526,7 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
                       gender === g ? 'bg-[#E02263] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    {g}
+                    {label}
                   </button>
                 ))}
               </div>
@@ -1471,13 +1580,21 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
               {league.title} · {league.season}
             </span>
             {tab !== 'games' && <span>Odds updated {timeAgo(league.odds_updated_at, now)}</span>}
-            <span>Records updated {timeAgo(league.records_updated_at, now)}</span>
+            <span>
+              {players ? 'Rankings' : 'Records'} updated {timeAgo(league.records_updated_at, now)}
+            </span>
           </div>
 
           {tab === 'games' ? (
-            <GamesView league={league} now={now} />
+            <PlayersContext.Provider value={players}>
+              <GamesView league={league} now={now} />
+            </PlayersContext.Provider>
           ) : tab === 'teams' ? (
-            <StandingsView key={league.odds_sport_key} league={league} />
+            players ? (
+              <RankingsView key={league.odds_sport_key} league={league} />
+            ) : (
+              <StandingsView key={league.odds_sport_key} league={league} />
+            )
           ) : (
             data && <OddsAlertsView data={data} league={gender === 'Women' ? 'women' : 'men'} now={now} />
           )}
@@ -1487,9 +1604,12 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
             <span>
               Odds are a once-a-day snapshot from {data?.sources.odds} and move quickly — confirm the line with the
               sportsbook before betting. Predictions start from the sportsbooks&apos; average win probability (vig
-              removed) and adjust it with a season-records model (scoring margin, win–loss and home/road records,
-              current streak, home court); a lean is shown only when that estimate beats the best available price.
-              These are estimates, not guarantees or betting advice — please bet responsibly. Records from{' '}
+              removed) and adjust it with{' '}
+              {players
+                ? 'a ranking-points model (each player’s share of the two players’ ATP/WTA ranking points)'
+                : 'a season-records model (scoring margin, win–loss and home/road records, current streak, home court)'}
+              ; a lean is shown only when that estimate beats the best available price. These are estimates, not
+              guarantees or betting advice — please bet responsibly. {players ? 'Rankings' : 'Records'} from{' '}
               {data?.sources.records}.
             </span>
           </p>

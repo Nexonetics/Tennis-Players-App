@@ -98,8 +98,23 @@ export const NFL_MODEL_SETTINGS: ModelSettings = {
   maxSpreadForLean: 14,
 };
 
+/**
+ * Tennis: no home side and no win–loss records, so the second view is a ranking-points
+ * model (see rankingModel), at a fixed weight. Margins are in games. Spread (game
+ * handicap) and total leans are switched off: rankings say nothing reliable about them.
+ */
+export const TENNIS_MODEL_SETTINGS: ModelSettings = {
+  ...MODEL_SETTINGS,
+  homeCourtPts: 0,
+  marginSigmaPts: 5.5,
+  maxRecordsWeight: 0.25,
+  maxSpreadForLean: 0,
+  minLineGapPts: Infinity,
+};
+
 /** Model settings for an Odds API sport key; college basketball by default. */
 export function modelSettingsFor(oddsSportKey: string): ModelSettings {
+  if (oddsSportKey.startsWith('tennis')) return TENNIS_MODEL_SETTINGS;
   if (oddsSportKey === 'basketball_nba') return NBA_MODEL_SETTINGS;
   if (oddsSportKey === 'americanfootball_nfl') return NFL_MODEL_SETTINGS;
   return MODEL_SETTINGS;
@@ -152,6 +167,8 @@ export interface GamePrediction {
   recordsWeight: number;
   /** True when the records model and the market pick different winners. */
   recordsDisagree: boolean;
+  /** What the second view is built from: team records, or (tennis) player rankings. */
+  basis: 'records' | 'rankings';
   /** Fewer than 4 games played by either team: the records model is a small sample. */
   smallSample: boolean;
   /** Expected home margin (points) and total, blended. */
@@ -222,9 +239,12 @@ export function parseRecord(record?: string | null): { wins: number; losses: num
 }
 
 export interface RecordOddsMismatch {
-  /** Team with the better win–loss record that the moneyline still makes the underdog. */
+  /** Team with the better win–loss record (tennis: better ranking) that the moneyline still makes the underdog. */
   side: Side;
+  kind: 'record' | 'rank';
   winPct: Record<Side, number>;
+  /** Tennis only: each player's ranking. */
+  rank?: Record<Side, number>;
   price: Record<Side, number>;
 }
 
@@ -233,6 +253,17 @@ export interface RecordOddsMismatch {
  * A mismatch is when the team with the higher win % has the higher moneyline, i.e. is the underdog.
  */
 export function findRecordOddsMismatch(game: CbbGame): RecordOddsMismatch | null {
+  const homeRank = game.home.rank;
+  const awayRank = game.away.rank;
+  if (homeRank != null && awayRank != null) {
+    const hp = game.best_moneyline.home?.price;
+    const ap = game.best_moneyline.away?.price;
+    if (hp == null || ap == null || hp === ap || homeRank === awayRank) return null;
+    const betterRanked: Side = homeRank < awayRank ? 'home' : 'away';
+    const favourite: Side = hp < ap ? 'home' : 'away';
+    if (betterRanked === favourite) return null;
+    return { side: betterRanked, kind: 'rank', winPct: { home: 0, away: 0 }, rank: { home: homeRank, away: awayRank }, price: { home: hp, away: ap } };
+  }
   const home = parseRecord(game.home.record);
   const away = parseRecord(game.away.record);
   const homePrice = game.best_moneyline.home?.price;
@@ -246,7 +277,9 @@ export function findRecordOddsMismatch(game: CbbGame): RecordOddsMismatch | null
   if (winPct.home === winPct.away || homePrice === awayPrice) return null;
   const betterRecord: Side = winPct.home > winPct.away ? 'home' : 'away';
   const favourite: Side = homePrice < awayPrice ? 'home' : 'away';
-  return betterRecord === favourite ? null : { side: betterRecord, winPct, price: { home: homePrice, away: awayPrice } };
+  return betterRecord === favourite
+    ? null
+    : { side: betterRecord, kind: 'record', winPct, price: { home: homePrice, away: awayPrice } };
 }
 
 /** "W3" -> 3, "L2" -> -2, anything else -> 0. */
@@ -367,6 +400,19 @@ const blend = (market: number | null, records: number | null, weight: number) =>
 const marginToProb = (margin: number, s: ModelSettings) => normalCdf(margin / s.marginSigmaPts);
 const probToMargin = (prob: number, s: ModelSettings) => normalQuantile(prob) * s.marginSigmaPts;
 
+/**
+ * Tennis: win chance from ESPN ranking points, points_a / (points_a + points_b), as a
+ * margin in games so it blends like the records model. Null if either player is unranked.
+ */
+function rankingModel(game: CbbGame, s: ModelSettings): RecordsModel | null {
+  const hp = game.home.points;
+  const ap = game.away.points;
+  if (!hp || !ap) return null;
+  const homeProb = hp / (hp + ap);
+  const margin = probToMargin(homeProb, s);
+  return { margin, contributions: [{ key: 'record', pts: margin }], homeProb, total: null };
+}
+
 // --------------------------------------------------------------------------- //
 // Prediction
 // --------------------------------------------------------------------------- //
@@ -379,13 +425,16 @@ export function predictGame(
 ): GamePrediction | null {
   const home = teamNumbers(game.home, s);
   const away = teamNumbers(game.away, s);
-  const records = home && away ? recordsModel(home, away, s) : null;
+  const ranked = home && away ? null : rankingModel(game, s);
+  const records = home && away ? recordsModel(home, away, s) : ranked;
 
   const recordsWeight =
     home && away
       ? (s.maxRecordsWeight * Math.min(home.games, away.games)) /
         (Math.min(home.games, away.games) + s.recordsWeightGames)
-      : 0;
+      : ranked
+        ? s.maxRecordsWeight
+        : 0;
 
   // The market's view of the home margin: the spread when posted, otherwise implied by the moneyline.
   const spreadMargin = game.consensus_spread ? -game.consensus_spread.home : null;
@@ -554,6 +603,7 @@ export function predictGame(
     recordsHomeProb,
     recordsWeight,
     recordsDisagree,
+    basis: ranked ? 'rankings' : 'records',
     smallSample: !!home && !!away && Math.min(home.games, away.games) < 4,
     projectedMargin,
     projectedTotal,

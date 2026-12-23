@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Home, Trophy, Search, ArrowLeftRight, BadgeDollarSign, CircleDot, Shield } from 'lucide-react';
+import { Home, Trophy, Search, ArrowLeftRight, BadgeDollarSign, CircleDot, Shield, Medal } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { getAssetUrl } from '@/lib/getAssetUrl';
 import { isActivePath } from '@/lib/nav';
@@ -25,6 +25,7 @@ const navItems: NavItem[] = [
   { id: 'college-basketball', label: 'College Odds', href: '/college-basketball', icon: BadgeDollarSign },
   { id: 'nba', label: 'NBA Odds', href: '/nba', icon: CircleDot },
   { id: 'nfl', label: 'NFL Odds', href: '/nfl', icon: Shield },
+  { id: 'tennis-odds', label: 'Tennis Odds', href: '/tennis-odds', icon: Medal },
 ];
 
 /**

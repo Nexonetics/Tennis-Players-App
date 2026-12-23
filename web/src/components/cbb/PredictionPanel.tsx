@@ -74,7 +74,7 @@ export function PredictionPanel({ game, prediction: p, started }: PanelProps) {
           {p.recordsDisagree && recordsPick && (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-100">
               <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-              Upset watch: records favor {teamName(game, recordsPick)}
+              Upset watch: {p.basis === 'rankings' ? 'rankings' : 'records'} favor {teamName(game, recordsPick)}
             </span>
           )}
           {p.smallSample && (
@@ -204,15 +204,17 @@ export function AnalysisTable({ game, prediction: p }: { game: CbbGame; predicti
             ({home} {formatPct(p.marketHomeProb)})
           </>
         )}{' '}
-        adjusted by a season-records model
+        adjusted by a {p.basis === 'rankings' ? 'ranking-points' : 'season-records'} model
         {p.recordsHomeProb !== null && (
           <>
             {' '}
             ({home} {formatPct(p.recordsHomeProb)})
           </>
         )}
-        . Records count for {Math.round(p.recordsWeight * 100)}% at this point in the season and gain weight as teams play
-        more games.
+        .{' '}
+        {p.basis === 'rankings'
+          ? `Rankings count for ${Math.round(p.recordsWeight * 100)}%.`
+          : `Records count for ${Math.round(p.recordsWeight * 100)}% at this point in the season and gain weight as teams play more games.`}
       </p>
     </div>
   );

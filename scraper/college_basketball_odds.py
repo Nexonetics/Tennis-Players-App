@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import shutil
 import statistics
 import sys
@@ -53,6 +54,7 @@ PUBLIC_COPY = os.path.join(PROJECT_ROOT, "web", "public", "data", "json", "colle
 
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
 ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/{sport}/{slug}/standings"
+ESPN_RANKINGS_URL = "https://site.api.espn.com/apis/site/v2/sports/tennis/{slug}/rankings"
 HTTP_TIMEOUT = 30
 
 LEAGUES = {
@@ -86,6 +88,27 @@ SPORTS: dict[str, dict[str, dict]] = {
             # NFL games are on a few days a week, so the daily scheduled pull only spends
             # credits when a game starts within this many hours (checked with a free call).
             "pull_within_hours": 30,
+        },
+    },
+    # Tennis: The Odds API has one sport key per tournament (tennis_atp_wimbledon, ...),
+    # active only while it is played, so every active key with the prefix is pulled
+    # (~3 credits each). Players come from ESPN's rankings instead of team standings.
+    "tennis": {
+        "atp": {
+            "title": "ATP Tennis",
+            "odds_key": "tennis_atp",
+            "odds_key_prefix": "tennis_atp_",
+            "espn_sport": "tennis",
+            "espn_slug": "atp",
+            "players": True,
+        },
+        "wta": {
+            "title": "WTA Tennis",
+            "odds_key": "tennis_wta",
+            "odds_key_prefix": "tennis_wta_",
+            "espn_sport": "tennis",
+            "espn_slug": "wta",
+            "players": True,
         },
     },
 }
@@ -283,6 +306,77 @@ class TeamMatcher:
 
 
 # --------------------------------------------------------------------------- #
+# Tennis players (ESPN rankings)
+# --------------------------------------------------------------------------- #
+def fetch_espn_rankings(slug: str) -> tuple[list[dict], str | None]:
+    """ATP / WTA singles rankings (top 150) in the same shape as a team, plus rank and points."""
+    data = _get(ESPN_RANKINGS_URL.format(slug=slug)).json()
+    ranking = (data.get("rankings") or [{}])[0]
+    players = []
+    for row in ranking.get("ranks", []):
+        a = row.get("athlete") or {}
+        if not a.get("id"):
+            continue
+        players.append({
+            "id": a["id"],
+            "name": a.get("displayName"),
+            "short_name": a.get("lastName") or a.get("displayName"),
+            "location": None,
+            "mascot": None,
+            "abbreviation": None,
+            "conference": a.get("flagAltText") or a.get("citizenshipCountry"),
+            "logo": a.get("flag") if isinstance(a.get("flag"), str) else (a.get("flag") or {}).get("href"),
+            "wins": 0,
+            "losses": 0,
+            "win_pct": None,
+            "record": None,
+            "home_record": None,
+            "away_record": None,
+            "conference_record": None,
+            "vs_ap_top25": None,
+            "streak": None,
+            "ppg": None,
+            "opp_ppg": None,
+            "point_diff": None,
+            "rank": row.get("current"),
+            "points": row.get("points"),
+        })
+    if not players:
+        raise FetchError(f"ESPN {slug} rankings contained no players (response shape may have changed)")
+    updated = str(ranking.get("update") or "")[:10]
+    return players, f"Rankings {updated}" if updated else ranking.get("name")
+
+
+def _fold(name: str) -> str:
+    """'Félix Auger-Aliassime' -> 'felix auger aliassime'."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return " ".join(re.sub(r"[^a-z ]", " ", ascii_name.lower()).split())
+
+
+class PlayerMatcher:
+    """Odds API player name -> ESPN ranked player: exact name, then unique surname + first initial."""
+
+    def __init__(self, players: list[dict]):
+        self.by_name = {_fold(p["name"]): p for p in players if p["name"]}
+        self.by_initial: dict[str, list[dict]] = {}
+        for p in players:
+            parts = _fold(p["name"] or "").split()
+            if len(parts) >= 2:
+                self.by_initial.setdefault(f"{parts[0][0]} {' '.join(parts[1:])}", []).append(p)
+
+    def match(self, odds_name: str) -> dict | None:
+        folded = _fold(odds_name)
+        if folded in self.by_name:
+            return self.by_name[folded]
+        parts = folded.split()
+        if len(parts) >= 2:
+            candidates = self.by_initial.get(f"{parts[0][0]} {' '.join(parts[1:])}", [])
+            if len(candidates) == 1:
+                return candidates[0]
+        return None  # unranked (outside the top 150) or spelled differently
+
+
+# --------------------------------------------------------------------------- #
 # The Odds API
 # --------------------------------------------------------------------------- #
 class OddsClient:
@@ -341,6 +435,8 @@ def _side_snapshot(odds_name: str, team: dict | None, venue: str) -> dict:
             ppg=team["ppg"],
             opp_ppg=team["opp_ppg"],
         )
+        if team.get("rank") is not None:  # tennis players
+            snap.update(rank=team["rank"], points=team.get("points"))
     return snap
 
 
@@ -397,6 +493,7 @@ def summarize_event(ev: dict, matcher: TeamMatcher) -> dict:
     return {
         "id": ev["id"],
         "commence_time": ev["commence_time"],
+        "tournament": ev.get("sport_title"),
         "home": _side_snapshot(home, matcher.match(home), "home"),
         "away": _side_snapshot(away, matcher.match(away), "away"),
         "best_moneyline": {"home": best(ml["home"]), "away": best(ml["away"])},
@@ -514,8 +611,15 @@ def build_payload(
 
     for gender, cfg in leagues.items():
         log.info("%s: fetching ESPN team records", cfg["title"])
-        teams, season = fetch_espn_teams(cfg["espn_slug"], cfg["espn_sport"])
-        matcher = TeamMatcher(teams)
+        if cfg.get("players"):
+            teams, season = fetch_espn_rankings(cfg["espn_slug"])
+            matcher = PlayerMatcher(teams)
+        else:
+            teams, season = fetch_espn_teams(cfg["espn_slug"], cfg["espn_sport"])
+            matcher = TeamMatcher(teams)
+        # Tennis: every active tournament key with the prefix; other sports: their one key.
+        prefix = cfg.get("odds_key_prefix")
+        odds_keys = sorted(k for k in active if k.startswith(prefix)) if prefix else [cfg["odds_key"]]
         prev_league = (previous.get("leagues") or {}).get(gender) or {}
 
         league = {
@@ -536,7 +640,7 @@ def build_payload(
                 for side in ("home", "away"):
                     g[side] = _side_snapshot(g[side]["name"], matcher.match(g[side]["name"]), side)
                 league["games"].append(g)
-        elif cfg["odds_key"] not in active:
+        elif not any(k in active for k in odds_keys):
             log.info("%s: no active odds on The Odds API right now, skipped (0 credits)", cfg["title"])
             # Games already under way still have their pre-game lines; the league is only
             # inactive once none are left.
@@ -560,7 +664,7 @@ def build_payload(
                     g[side] = _side_snapshot(g[side]["name"], matcher.match(g[side]["name"]), side)
                 league["games"].append(g)
         else:
-            events = client.odds(cfg["odds_key"], regions, markets)
+            events = [ev for key in odds_keys for ev in client.odds(key, regions, markets)]
             games = keep_started_games(
                 [summarize_event(ev, matcher) for ev in events], prev_league.get("games", [])
             )
@@ -573,7 +677,7 @@ def build_payload(
             {g[s]["name"] for g in league["games"] for s in ("home", "away") if not g[s]["team_id"]}
         )
         league["unmatched_teams"] = unmatched
-        if unmatched:
+        if unmatched and not cfg.get("players"):  # unranked tennis players are expected
             log.warning("%s: no ESPN record for %s (add to TEAM_ALIASES)", cfg["title"], unmatched)
 
         payload["leagues"][gender] = league

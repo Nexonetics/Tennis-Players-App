@@ -688,9 +688,9 @@ export class AdminAuthError extends Error {
   name = 'AdminAuthError';
 }
 
-export type OddsSport = 'college-basketball' | 'nba' | 'nfl';
+export type OddsSport = 'college-basketball' | 'nba' | 'nfl' | 'tennis';
 
-/** NBA / NFL odds (same shape as college). Backend only: no bundled snapshot. */
+/** NBA / NFL / tennis odds (same shape as college). Backend only: no bundled snapshot. */
 export async function getProOdds(sport: Exclude<OddsSport, 'college-basketball'>): Promise<CollegeBasketballData | null> {
   if (typeof window === 'undefined') return null;
   try {

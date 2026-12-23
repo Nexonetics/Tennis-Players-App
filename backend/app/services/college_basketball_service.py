@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 LATEST_KEY = "latest"
 COLLEGE = "college-basketball"
 # Other sports on the same pipeline (cbb.SPORTS), each stored in its own row keyed by sport.
-PRO_SPORTS = ("nba", "nfl")
+PRO_SPORTS = ("nba", "nfl", "tennis")
 # A second press within this window returns the data just pulled instead of spending credits again.
 MIN_SECONDS_BETWEEN_PULLS = 120
 

@@ -17,6 +17,7 @@ import {
   BadgeDollarSign,
   CircleDot,
   Shield,
+  Medal,
 } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { UnifiedAthlete } from '@/types';
@@ -130,6 +131,7 @@ const quickLinks = [
   { label: 'College Basketball Odds', href: '/college-basketball', icon: BadgeDollarSign },
   { label: 'NBA Odds', href: '/nba', icon: CircleDot },
   { label: 'NFL Odds', href: '/nfl', icon: Shield },
+  { label: 'Tennis Odds', href: '/tennis-odds', icon: Medal },
 ];
 
 interface MobileSearchOverlayProps {
