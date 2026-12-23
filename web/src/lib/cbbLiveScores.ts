@@ -7,7 +7,7 @@
  */
 import type { CbbGame } from '@/types';
 
-const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/basketball';
+const ESPN_SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports';
 
 /** An ESPN game this far from the odds tip-off time is a different meeting of the same teams. */
 const MAX_TIPOFF_DRIFT_MS = 6 * 60 * 60 * 1000;
@@ -53,10 +53,21 @@ export interface EspnCbbGame {
   winner: 'home' | 'away' | null;
 }
 
-export type CbbScoreboardSlug = 'mens-college-basketball' | 'womens-college-basketball';
+/** ESPN scoreboard path ("sport/league") for each league on the odds pages. */
+export type CbbScoreboardSlug =
+  | 'basketball/mens-college-basketball'
+  | 'basketball/womens-college-basketball'
+  | 'basketball/nba'
+  | 'football/nfl';
+
+const SCOREBOARD_SLUGS: Record<string, CbbScoreboardSlug> = {
+  basketball_wncaab: 'basketball/womens-college-basketball',
+  basketball_nba: 'basketball/nba',
+  americanfootball_nfl: 'football/nfl',
+};
 
 export function scoreboardSlug(oddsSportKey: string): CbbScoreboardSlug {
-  return oddsSportKey === 'basketball_wncaab' ? 'womens-college-basketball' : 'mens-college-basketball';
+  return SCOREBOARD_SLUGS[oddsSportKey] ?? 'basketball/mens-college-basketball';
 }
 
 // ESPN files college games under their US Eastern calendar day.
@@ -171,7 +182,9 @@ export async function fetchCbbScoreboard(
   day: string,
   signal: AbortSignal,
 ): Promise<EspnCbbGame[]> {
-  const res = await fetch(`${ESPN_SCOREBOARD}/${slug}/scoreboard?dates=${day}&groups=50&limit=500`, { signal });
+  // groups=50 (Division I) is college-only; pro leagues list every game without it.
+  const groups = slug.includes('college') ? '&groups=50' : '';
+  const res = await fetch(`${ESPN_SCOREBOARD}/${slug}/scoreboard?dates=${day}${groups}&limit=500`, { signal });
   if (!res.ok) throw new Error(`College basketball scores: HTTP ${res.status}`);
   const data: { events?: EspnEvent[] } = await res.json();
   return (data.events ?? []).map(parseEvent).filter((g): g is EspnCbbGame => g !== null);

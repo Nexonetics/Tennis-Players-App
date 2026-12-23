@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign } from 'lucide-react';
+import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign, CircleDot, Shield } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { sportCategories } from '@/data/dummyData';
 import { getAssetUrl } from '@/lib/getAssetUrl';
@@ -32,6 +32,8 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
     { id: 'search', label: 'Search Athletes', href: '/search', icon: Search },
     { id: 'compare', label: 'Compare Players', href: '/compare', icon: ArrowLeftRight },
     { id: 'college-basketball', label: 'College Basketball Odds', href: '/college-basketball', icon: BadgeDollarSign },
+    { id: 'nba', label: 'NBA Odds', href: '/nba', icon: CircleDot },
+    { id: 'nfl', label: 'NFL Odds', href: '/nfl', icon: Shield },
   ];
 
   return (

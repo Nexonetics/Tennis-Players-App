@@ -220,6 +220,6 @@ export interface CollegeBasketballData {
   sources: { odds: string; records: string };
   regions: string;
   markets: string[];
-  leagues: { men?: CbbLeague; women?: CbbLeague };
+  leagues: { men?: CbbLeague; women?: CbbLeague; nba?: CbbLeague; nfl?: CbbLeague };
   odds_api_credits?: { remaining: number | null; used: number | null };
 }

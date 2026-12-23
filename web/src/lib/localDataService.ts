@@ -688,9 +688,25 @@ export class AdminAuthError extends Error {
   name = 'AdminAuthError';
 }
 
-/** Admin only: pull fresh odds now. Each pull spends Odds API credits. */
-export async function refreshCollegeBasketball(adminKey: string): Promise<CollegeBasketballData> {
-  const res = await fetch(`${API_BASE_URL}/college-basketball/refresh`, {
+export type OddsSport = 'college-basketball' | 'nba' | 'nfl';
+
+/** NBA / NFL odds (same shape as college). Backend only: no bundled snapshot. */
+export async function getProOdds(sport: Exclude<OddsSport, 'college-basketball'>): Promise<CollegeBasketballData | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/odds/${sport}`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    return isCollegeBasketballData(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Admin only: pull fresh odds for one sport now. Each pull spends Odds API credits. */
+export async function refreshOdds(sport: OddsSport, adminKey: string): Promise<CollegeBasketballData> {
+  const path = sport === 'college-basketball' ? '/college-basketball/refresh' : `/odds/${sport}/refresh`;
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     headers: { 'X-Admin-Key': adminKey },
     signal: AbortSignal.timeout(60_000),

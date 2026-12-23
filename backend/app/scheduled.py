@@ -48,7 +48,32 @@ def refresh_college_basketball() -> dict:
     }
 
 
-TASKS = {REFRESH_COLLEGE_BASKETBALL: refresh_college_basketball}
+def _refresh_pro_sport(sport: str) -> dict:
+    """NBA / NFL pull. Never fails the job, so one sport's outage can't block the others."""
+    db = SessionLocal()
+    try:
+        payload = college_basketball_service.refresh(db, sport, scheduled=True)
+        return {
+            "odds_updated_at": [lg.get("odds_updated_at") for lg in payload.get("leagues", {}).values()],
+            "games": sum(len(lg.get("games", [])) for lg in payload.get("leagues", {}).values()),
+            "credits_remaining": (payload.get("odds_api_credits") or {}).get("remaining"),
+        }
+    except Exception as exc:
+        logger.exception("Scheduled %s odds pull failed", sport)
+        return {"error": str(exc)}
+    finally:
+        db.close()
+
+
+def refresh_all_odds() -> dict:
+    """Daily pull for every sport (the schedule keeps the college task name)."""
+    result = refresh_college_basketball()
+    for sport in college_basketball_service.PRO_SPORTS:
+        result[sport] = _refresh_pro_sport(sport)
+    return result
+
+
+TASKS = {REFRESH_COLLEGE_BASKETBALL: refresh_all_odds}
 
 
 def run(task: object) -> dict:

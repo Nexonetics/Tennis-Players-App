@@ -3,7 +3,8 @@
 # Every day at 8:45am US Eastern time the scheduler invokes the API Lambda directly with
 # {"task": "refresh_college_basketball"} (handled by app/scheduled.py), which pulls odds
 # and records and saves them to the database, like the "Fetch latest odds" button.
-# ~6 Odds API credits per run of the 500/month free plan.
+# Each run also pulls NBA, and NFL when a game is within 30h (backend/app/scheduled.py):
+# ~3 Odds API credits per league with games, of the 500/month free plan.
 #
 # Safe to re-run: it updates the role and schedule in place.
 #

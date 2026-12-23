@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-College basketball betting data: NCAA men's + women's odds and team records.
+Betting data: NCAA men's + women's basketball, NBA and NFL odds and team records (see SPORTS).
 
   Odds    -> The Odds API (https://the-odds-api.com). Needs ODDS_API_KEY
              (read from the environment or scraper/.env).
@@ -52,19 +52,41 @@ DEFAULT_OUT = os.path.join(PROJECT_ROOT, "web", "src", "data", "json", "college_
 PUBLIC_COPY = os.path.join(PROJECT_ROOT, "web", "public", "data", "json", "college_basketball.json")
 
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
-ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/basketball/{slug}/standings"
+ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/{sport}/{slug}/standings"
 HTTP_TIMEOUT = 30
 
 LEAGUES = {
     "men": {
         "title": "NCAA Men's Basketball",
         "odds_key": "basketball_ncaab",
+        "espn_sport": "basketball",
         "espn_slug": "mens-college-basketball",
     },
     "women": {
         "title": "NCAA Women's Basketball",
         "odds_key": "basketball_wncaab",
+        "espn_sport": "basketball",
         "espn_slug": "womens-college-basketball",
+    },
+}
+
+# Every sport on this pipeline: sport -> its leagues. The backend stores one data set per
+# sport, so each page and its "Fetch latest odds" button only pull their own leagues.
+SPORTS: dict[str, dict[str, dict]] = {
+    "college-basketball": LEAGUES,
+    "nba": {
+        "nba": {"title": "NBA", "odds_key": "basketball_nba", "espn_sport": "basketball", "espn_slug": "nba"},
+    },
+    "nfl": {
+        "nfl": {
+            "title": "NFL",
+            "odds_key": "americanfootball_nfl",
+            "espn_sport": "football",
+            "espn_slug": "nfl",
+            # NFL games are on a few days a week, so the daily scheduled pull only spends
+            # credits when a game starts within this many hours (checked with a free call).
+            "pull_within_hours": 30,
+        },
     },
 }
 
@@ -78,6 +100,7 @@ TEAM_ALIASES: dict[str, str] = {
     "IUPUI Jaguars": "85",                  # renamed IU Indianapolis
     "Long Beach St 49ers": "299",           # ESPN: Long Beach State Beach
     "UMKC Kangaroos": "140",                # renamed Kansas City Roos
+    "Los Angeles Clippers": "12",           # NBA; ESPN: LA Clippers
 }
 
 log = logging.getLogger("college_basketball")
@@ -136,9 +159,18 @@ def _summary(stats: dict, key: str) -> str | None:
     return s.get("summary") or s.get("displayValue")
 
 
-def fetch_espn_teams(slug: str) -> tuple[list[dict], str | None]:
-    """Return (teams, season label) for every Division I team in ESPN standings."""
-    data = _get(ESPN_STANDINGS_URL.format(slug=slug)).json()
+def _per_game(st: dict, avg_key: str, total_key: str, games: int) -> float | None:
+    """ESPN's per-game average, or the season total / games (NFL standings only give totals)."""
+    avg = _num(st, avg_key)
+    if avg is not None or not games:
+        return avg
+    total = _num(st, total_key)
+    return round(total / games, 1) if total is not None else None
+
+
+def fetch_espn_teams(slug: str, sport: str = "basketball") -> tuple[list[dict], str | None]:
+    """Return (teams, season label) for every team in ESPN standings."""
+    data = _get(ESPN_STANDINGS_URL.format(sport=sport, slug=slug)).json()
     season = (data.get("season") or {}).get("displayName")
     teams: dict[str, dict] = {}
 
@@ -151,6 +183,7 @@ def fetch_espn_teams(slug: str) -> tuple[list[dict], str | None]:
                 st = _stat_map(entry.get("stats", []))
                 wins = _num(st, "wins")
                 losses = _num(st, "losses")
+                games = int((wins or 0) + (losses or 0) + (_num(st, "ties") or 0))
                 logos = t.get("logos") or []
                 teams[t["id"]] = {
                     "id": t["id"],
@@ -170,8 +203,8 @@ def fetch_espn_teams(slug: str) -> tuple[list[dict], str | None]:
                     "conference_record": _summary(st, "vsconf"),
                     "vs_ap_top25": _summary(st, "vsaprankedteams"),
                     "streak": (st.get("streak") or {}).get("displayValue"),
-                    "ppg": _num(st, "avgpointsfor"),
-                    "opp_ppg": _num(st, "avgpointsagainst"),
+                    "ppg": _per_game(st, "avgpointsfor", "pointsfor", games),
+                    "opp_ppg": _per_game(st, "avgpointsagainst", "pointsagainst", games),
                     "point_diff": _num(st, "pointdifferential"),
                 }
         for child in node.get("children", []):
@@ -277,6 +310,14 @@ class OddsClient:
             oddsFormat="american",
             dateFormat="iso",
         )
+
+    def has_game_within(self, sport_key: str, hours: float) -> bool:
+        """Free call (0 credits): does any listed game start between now and `hours` from now?"""
+        for event in self._call(f"/sports/{sport_key}/events/", dateFormat="iso"):
+            age = hours_since(event.get("commence_time"))  # negative before tip-off
+            if age is not None and -hours <= age <= 0:
+                return True
+        return False
 
 
 def implied_prob(american: float) -> float:
@@ -447,12 +488,16 @@ def build_payload(
     client: OddsClient | None,
     regions: str = "us",
     markets: str = "h2h,spreads,totals",
+    leagues: dict[str, dict] = LEAGUES,
+    use_pull_window: bool = False,
 ) -> dict:
     """Fetch ESPN records, plus odds when a client is given, and return the new data file.
 
     With client=None only the records are refreshed and the previous odds are kept
     (--records-only). No file I/O, so the backend API reuses this for its admin refresh.
     Raises FetchError before spending any credits if ESPN or the free sports list fails.
+    `leagues` is one sport's leagues from SPORTS. With use_pull_window (the scheduled
+    pull), a league with `pull_within_hours` keeps its last odds unless a game is that close.
     """
     now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     records_only = client is None
@@ -467,9 +512,9 @@ def build_payload(
         "leagues": {},
     }
 
-    for gender, cfg in LEAGUES.items():
+    for gender, cfg in leagues.items():
         log.info("%s: fetching ESPN team records", cfg["title"])
-        teams, season = fetch_espn_teams(cfg["espn_slug"])
+        teams, season = fetch_espn_teams(cfg["espn_slug"], cfg["espn_sport"])
         matcher = TeamMatcher(teams)
         prev_league = (previous.get("leagues") or {}).get(gender) or {}
 
@@ -500,6 +545,20 @@ def build_payload(
             )
             league["odds_status"] = "ok" if league["games"] else "inactive"
             league["odds_updated_at"] = now
+        elif (
+            use_pull_window
+            and cfg.get("pull_within_hours")
+            and not client.has_game_within(cfg["odds_key"], cfg["pull_within_hours"])
+        ):
+            log.info("%s: no game in the next %sh, kept the last odds (0 credits)", cfg["title"], cfg["pull_within_hours"])
+            # Keep games that haven't finished, with their last-pulled lines and fresh records.
+            for g in prev_league.get("games", []):
+                age = hours_since(g.get("commence_time"))
+                if age is not None and age > KEEP_STARTED_GAMES_HOURS:
+                    continue
+                for side in ("home", "away"):
+                    g[side] = _side_snapshot(g[side]["name"], matcher.match(g[side]["name"]), side)
+                league["games"].append(g)
         else:
             events = client.odds(cfg["odds_key"], regions, markets)
             games = keep_started_games(

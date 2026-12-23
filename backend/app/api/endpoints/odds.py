@@ -1,0 +1,40 @@
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy.orm import Session
+
+from app.db.session import get_db
+from app.services import college_basketball_service as service
+
+router = APIRouter()
+
+
+def _check_sport(sport: str) -> str:
+    if sport not in service.PRO_SPORTS:
+        raise HTTPException(status_code=404, detail=f"Unknown sport: {sport}")
+    return sport
+
+
+@router.get("/{sport}")
+def get_odds(sport: str, db: Session = Depends(get_db)):
+    """NBA / NFL odds and team records, in the same shape as /college-basketball."""
+    payload = service.get_latest(db, _check_sport(sport))
+    if payload is None:
+        raise HTTPException(status_code=404, detail=f"No {sport.upper()} data yet")
+    return payload
+
+
+@router.post("/{sport}/refresh")
+def refresh_odds(
+    sport: str,
+    x_admin_key: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Admin-only: pull fresh odds now. Each pull costs ~3 of the 500 monthly Odds API credits."""
+    _check_sport(sport)
+    if not service.admin_key_ok(x_admin_key):
+        raise HTTPException(status_code=401, detail="Wrong or missing admin password")
+    try:
+        return service.refresh(db, sport)
+    except service.RefreshError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))

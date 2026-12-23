@@ -58,7 +58,52 @@ export const MODEL_SETTINGS = {
   maxSpreadForLean: 15,
 } as const;
 
-const S = MODEL_SETTINGS;
+export type ModelSettings = {
+  [K in keyof typeof MODEL_SETTINGS]: K extends 'valuePriceRange' ? readonly [number, number] : number;
+};
+
+/**
+ * NBA: smaller home edge and longer seasons than college, so records are regressed
+ * over more games and the records model takes longer to earn weight.
+ */
+export const NBA_MODEL_SETTINGS: ModelSettings = {
+  ...MODEL_SETTINGS,
+  homeCourtPts: 2.5,
+  marginShrinkGames: 10,
+  winPctPriorGames: 10,
+  winPctPts: 10,
+  venuePriorGames: 6,
+  venuePts: 2,
+  marginSigmaPts: 12.5,
+  maxRecordsWeight: 0.3,
+  recordsWeightGames: 20,
+  maxSpreadForLean: 14,
+};
+
+/**
+ * NFL: 17-game seasons (small samples, so faster regression and weight), ~1.5-point
+ * home field, and wider results (~13.5 points) around the spread.
+ */
+export const NFL_MODEL_SETTINGS: ModelSettings = {
+  ...MODEL_SETTINGS,
+  homeCourtPts: 1.5,
+  marginShrinkGames: 4,
+  winPctPriorGames: 4,
+  winPctPts: 10,
+  venuePriorGames: 3,
+  venuePts: 2,
+  marginSigmaPts: 13.5,
+  maxRecordsWeight: 0.3,
+  recordsWeightGames: 6,
+  maxSpreadForLean: 14,
+};
+
+/** Model settings for an Odds API sport key; college basketball by default. */
+export function modelSettingsFor(oddsSportKey: string): ModelSettings {
+  if (oddsSportKey === 'basketball_nba') return NBA_MODEL_SETTINGS;
+  if (oddsSportKey === 'americanfootball_nfl') return NFL_MODEL_SETTINGS;
+  return MODEL_SETTINGS;
+}
 
 export type Side = 'home' | 'away';
 
@@ -239,7 +284,7 @@ interface TeamNumbers {
   oppPpg: number | null;
 }
 
-function teamNumbers(side: CbbGameSide): TeamNumbers | null {
+function teamNumbers(side: CbbGameSide, s: ModelSettings): TeamNumbers | null {
   if (!side.team_id) return null;
   const record = parseRecord(side.record);
   if (!record) return null;
@@ -255,11 +300,11 @@ function teamNumbers(side: CbbGameSide): TeamNumbers | null {
     name: side.short_name || side.name,
     record,
     games,
-    winPct: regressedPct(record, S.winPctPriorGames),
+    winPct: regressedPct(record, s.winPctPriorGames),
     venue,
-    venuePct: venue && venueGames > 0 ? regressedPct(venue, S.venuePriorGames) : null,
+    venuePct: venue && venueGames > 0 ? regressedPct(venue, s.venuePriorGames) : null,
     net,
-    shrunkNet: net === null ? null : (net * games) / (games + S.marginShrinkGames),
+    shrunkNet: net === null ? null : (net * games) / (games + s.marginShrinkGames),
     streak: parseStreak(side.streak),
     ppg: hasScoring ? (side.ppg as number) : null,
     oppPpg: hasScoring ? (side.opp_ppg as number) : null,
@@ -278,17 +323,17 @@ interface RecordsModel {
   total: number | null;
 }
 
-function recordsModel(home: TeamNumbers, away: TeamNumbers): RecordsModel {
-  const contributions: RecordsModel['contributions'] = [{ key: 'home', pts: S.homeCourtPts }];
+function recordsModel(home: TeamNumbers, away: TeamNumbers, s: ModelSettings): RecordsModel {
+  const contributions: RecordsModel['contributions'] = [{ key: 'home', pts: s.homeCourtPts }];
 
   if (home.shrunkNet !== null && away.shrunkNet !== null) {
     contributions.push({ key: 'margin', pts: home.shrunkNet - away.shrunkNet });
   }
-  contributions.push({ key: 'record', pts: (home.winPct - away.winPct) * S.winPctPts });
+  contributions.push({ key: 'record', pts: (home.winPct - away.winPct) * s.winPctPts });
   if (home.venuePct !== null && away.venuePct !== null) {
-    contributions.push({ key: 'venue', pts: (home.venuePct - away.venuePct) * S.venuePts });
+    contributions.push({ key: 'venue', pts: (home.venuePct - away.venuePct) * s.venuePts });
   }
-  const form = (n: number) => clamp(n * S.streakPtsPerGame, -S.streakCapPts, S.streakCapPts);
+  const form = (n: number) => clamp(n * s.streakPtsPerGame, -s.streakCapPts, s.streakCapPts);
   contributions.push({ key: 'form', pts: form(home.streak) - form(away.streak) });
 
   const margin = contributions.reduce((sum, c) => sum + c.pts, 0);
@@ -297,7 +342,7 @@ function recordsModel(home: TeamNumbers, away: TeamNumbers): RecordsModel {
       ? (home.ppg + away.oppPpg) / 2 + (away.ppg + home.oppPpg) / 2
       : null;
 
-  return { margin, contributions, homeProb: normalCdf(margin / S.marginSigmaPts), total };
+  return { margin, contributions, homeProb: normalCdf(margin / s.marginSigmaPts), total };
 }
 
 // --------------------------------------------------------------------------- //
@@ -319,36 +364,40 @@ function priceRange(books: CbbBookLine[], side: Side): { best: PriceQuote | null
 const blend = (market: number | null, records: number | null, weight: number) =>
   market !== null && records !== null ? market + weight * (records - market) : (market ?? records);
 
-const marginToProb = (margin: number) => normalCdf(margin / S.marginSigmaPts);
-const probToMargin = (prob: number) => normalQuantile(prob) * S.marginSigmaPts;
+const marginToProb = (margin: number, s: ModelSettings) => normalCdf(margin / s.marginSigmaPts);
+const probToMargin = (prob: number, s: ModelSettings) => normalQuantile(prob) * s.marginSigmaPts;
 
 // --------------------------------------------------------------------------- //
 // Prediction
 // --------------------------------------------------------------------------- //
 
 /** Returns null when there is neither market data nor team records to work from. */
-export function predictGame(game: CbbGame, teamsById?: Map<string, CbbTeam>): GamePrediction | null {
-  const home = teamNumbers(game.home);
-  const away = teamNumbers(game.away);
-  const records = home && away ? recordsModel(home, away) : null;
+export function predictGame(
+  game: CbbGame,
+  teamsById?: Map<string, CbbTeam>,
+  s: ModelSettings = MODEL_SETTINGS,
+): GamePrediction | null {
+  const home = teamNumbers(game.home, s);
+  const away = teamNumbers(game.away, s);
+  const records = home && away ? recordsModel(home, away, s) : null;
 
   const recordsWeight =
     home && away
-      ? (S.maxRecordsWeight * Math.min(home.games, away.games)) /
-        (Math.min(home.games, away.games) + S.recordsWeightGames)
+      ? (s.maxRecordsWeight * Math.min(home.games, away.games)) /
+        (Math.min(home.games, away.games) + s.recordsWeightGames)
       : 0;
 
   // The market's view of the home margin: the spread when posted, otherwise implied by the moneyline.
   const spreadMargin = game.consensus_spread ? -game.consensus_spread.home : null;
   const fairHome = game.fair_win_prob?.home ?? null;
-  const marketProbMargin = fairHome !== null ? probToMargin(fairHome) : spreadMargin;
-  const marketHomeProb = fairHome ?? (spreadMargin !== null ? marginToProb(spreadMargin) : null);
+  const marketProbMargin = fairHome !== null ? probToMargin(fairHome, s) : spreadMargin;
+  const marketHomeProb = fairHome ?? (spreadMargin !== null ? marginToProb(spreadMargin, s) : null);
   const recordsHomeProb = records?.homeProb ?? null;
 
   const blendedProbMargin = blend(marketProbMargin, records?.margin ?? null, recordsWeight);
   if (blendedProbMargin === null) return null;
   const homeProb =
-    marketProbMargin === null ? (recordsHomeProb as number) : recordsWeight === 0 && fairHome !== null ? fairHome : marginToProb(blendedProbMargin);
+    marketProbMargin === null ? (recordsHomeProb as number) : recordsWeight === 0 && fairHome !== null ? fairHome : marginToProb(blendedProbMargin, s);
 
   const winProb: Record<Side, number> = { home: homeProb, away: 1 - homeProb };
   const pick: Side = homeProb >= 0.5 ? 'home' : 'away';
@@ -367,14 +416,14 @@ export function predictGame(game: CbbGame, teamsById?: Map<string, CbbTeam>): Ga
     away: priceRange(game.books, 'away'),
   };
   let moneylineValue: MoneylineValue | null = null;
-  const [minPrice, maxPrice] = S.valuePriceRange;
+  const [minPrice, maxPrice] = s.valuePriceRange;
   for (const side of ['home', 'away'] as const) {
     const best = game.best_moneyline[side] ?? range[side].best;
     // Needs a real moneyline market to compare against, and a price where the estimate is reliable.
     if (!best || fairHome === null || best.price < minPrice || best.price > maxPrice) continue;
     const ev = winProb[side] * americanToDecimal(best.price) - 1;
     const edge = winProb[side] - impliedProb(best.price);
-    if (ev >= S.minMoneylineEv && edge >= S.minMoneylineEdge && (!moneylineValue || ev > moneylineValue.ev)) {
+    if (ev >= s.minMoneylineEv && edge >= s.minMoneylineEdge && (!moneylineValue || ev > moneylineValue.ev)) {
       moneylineValue = { side, price: best.price, book: best.book, ev, edge };
     }
   }
@@ -386,10 +435,10 @@ export function predictGame(game: CbbGame, teamsById?: Map<string, CbbTeam>): Ga
     spreadMargin !== null &&
     projectedMargin !== null &&
     records &&
-    Math.abs(spreadMargin) <= S.maxSpreadForLean
+    Math.abs(spreadMargin) <= s.maxSpreadForLean
   ) {
     const gap = projectedMargin - spreadMargin;
-    if (Math.abs(gap) >= S.minLineGapPts) {
+    if (Math.abs(gap) >= s.minLineGapPts) {
       const side: Side = gap > 0 ? 'home' : 'away';
       spreadLean = { pick: side, line: game.consensus_spread[side], projected: projectedMargin };
     }
@@ -397,7 +446,7 @@ export function predictGame(game: CbbGame, teamsById?: Map<string, CbbTeam>): Ga
   let totalLean: LineLean | null = null;
   if (game.consensus_total !== null && projectedTotal !== null && records?.total != null) {
     const gap = projectedTotal - game.consensus_total;
-    if (Math.abs(gap) >= S.minLineGapPts) {
+    if (Math.abs(gap) >= s.minLineGapPts) {
       totalLean = { pick: gap > 0 ? 'over' : 'under', line: game.consensus_total, projected: projectedTotal };
     }
   }
