@@ -101,23 +101,14 @@ class BasketballNationalTeamProvider with ChangeNotifier {
     _hasMore = true;
     notifyListeners();
     fetchTopTeams();
-    if (_lastQuery.isNotEmpty) {
-      searchTeams(_lastQuery);
-    }
+    searchTeams(_lastQuery);
   }
 
   void onSearchChanged(String query) {
     _lastQuery = query;
     if (_debounce?.isActive ?? false) _debounce!.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), () {
-      if (query.isNotEmpty) {
-        searchTeams(query);
-      } else {
-        _teams = [];
-        _currentPage = 1;
-        _hasMore = true;
-        notifyListeners();
-      }
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      searchTeams(query.trim());
     });
   }
 
@@ -149,7 +140,7 @@ class BasketballNationalTeamProvider with ChangeNotifier {
   }
 
   Future<void> fetchMoreTeams() async {
-    if (_isLoading || !_hasMore || _lastQuery.isEmpty) return;
+    if (_isLoading || !_hasMore) return;
 
     _isLoading = true;
     notifyListeners();

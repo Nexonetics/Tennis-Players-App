@@ -43,6 +43,8 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  int _defaultsGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +58,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
+    _loadDefaults();
   }
 
   @override
@@ -66,6 +69,36 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadDefaults() async {
+    final gen = ++_defaultsGen;
+    final requestedGender = _selectedGender;
+    try {
+      final res = await ApiService().searchPlayers(
+        '',
+        size: 3,
+        gender: requestedGender,
+      );
+      if (!mounted || gen != _defaultsGen || _selectedGender != requestedGender) {
+        return;
+      }
+      final items = res.items;
+      if (items.isEmpty) return;
+
+      final a = _playerA ?? items.first;
+      final b = _playerB ??
+          items.where((p) => p.id != a.id).cast<Player?>().firstOrNull;
+      if (b == null) return;
+
+      setState(() {
+        _playerA = a;
+        _playerB = b;
+        _ctrlA.text = a.name;
+        _ctrlB.text = b.name;
+      });
+      await _compare();
+    } catch (_) {}
   }
 
   void _setGender(String nextGender) {
@@ -88,6 +121,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
       _comparing = false;
       _showComparison = false;
     });
+    _loadDefaults();
   }
 
   void _onSearchA(String q) {
@@ -171,6 +205,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerB != null) _compare();
   }
 
   void _selectB(Player p) {
@@ -183,6 +218,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerA != null) _compare();
   }
 
   Future<void> _compare() async {

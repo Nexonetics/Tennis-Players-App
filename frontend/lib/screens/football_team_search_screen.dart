@@ -20,6 +20,14 @@ class _FootballTeamSearchScreenState extends State<FootballTeamSearchScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider =
+          Provider.of<FootballNationalTeamProvider>(context, listen: false);
+      if (provider.teams.isEmpty && !provider.isSearching) {
+        provider.searchTeams(_controller.text.trim());
+      }
+    });
   }
 
   void _onScroll() {

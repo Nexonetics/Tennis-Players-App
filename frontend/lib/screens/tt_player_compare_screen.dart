@@ -47,6 +47,8 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  int _defaultsGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +66,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     if (_playerA != null) {
       _showComparison = false;
     }
+    _loadDefaults();
   }
 
   @override
@@ -74,6 +77,36 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadDefaults() async {
+    final gen = ++_defaultsGen;
+    final requestedGender = _selectedGender;
+    try {
+      final res = await ApiService().searchTtPlayers(
+        '',
+        size: 3,
+        gender: requestedGender,
+      );
+      if (!mounted || gen != _defaultsGen || _selectedGender != requestedGender) {
+        return;
+      }
+      final items = res.items;
+      if (items.isEmpty) return;
+
+      final a = _playerA ?? items.first;
+      final b = _playerB ??
+          items.where((p) => p.id != a.id).cast<TableTennisPlayer?>().firstOrNull;
+      if (b == null) return;
+
+      setState(() {
+        _playerA = a;
+        _playerB = b;
+        _ctrlA.text = a.name;
+        _ctrlB.text = b.name;
+      });
+      await _compare();
+    } catch (_) {}
   }
 
   void _setGender(String nextGender) {
@@ -96,6 +129,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _comparing = false;
       _showComparison = false;
     });
+    _loadDefaults();
   }
 
   void _onSearchA(String q) {
@@ -179,6 +213,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerB != null) _compare();
   }
 
   void _selectB(TableTennisPlayer p) {
@@ -191,6 +226,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerA != null) _compare();
   }
 
   Future<void> _compare() async {

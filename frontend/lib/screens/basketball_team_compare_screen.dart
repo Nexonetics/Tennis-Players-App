@@ -43,6 +43,8 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  int _defaultsGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +58,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
+    _loadDefaults();
   }
 
   @override
@@ -66,6 +69,41 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadDefaults() async {
+    final gen = ++_defaultsGen;
+    final requestedCategory = _selectedCategory;
+    try {
+      final res = await ApiService().searchBasketballTeams(
+        '',
+        size: 3,
+        category: requestedCategory,
+      );
+      if (!mounted ||
+          gen != _defaultsGen ||
+          _selectedCategory != requestedCategory) {
+        return;
+      }
+      final items = res.items;
+      if (items.isEmpty) return;
+
+      final a = _teamA ?? items.first;
+      final b = _teamB ??
+          items
+              .where((t) => t.id != a.id)
+              .cast<BasketballNationalTeam?>()
+              .firstOrNull;
+      if (b == null) return;
+
+      setState(() {
+        _teamA = a;
+        _teamB = b;
+        _ctrlA.text = a.name;
+        _ctrlB.text = b.name;
+      });
+      _compare();
+    } catch (_) {}
   }
 
   void _setCategory(String nextCategory) {
@@ -87,6 +125,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _searchingB = false;
       _showComparison = false;
     });
+    _loadDefaults();
   }
 
   void _onSearchA(String q) {
@@ -173,6 +212,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_teamB != null) _compare();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
       if (mounted &&
@@ -195,6 +235,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_teamA != null) _compare();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
       if (mounted &&

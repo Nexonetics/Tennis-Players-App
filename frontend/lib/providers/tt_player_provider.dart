@@ -47,12 +47,10 @@ class TtPlayerProvider with ChangeNotifier {
       _topPlayersHasMore = true;
       _topPlayers = [];
       fetchTopPlayers();
-      if (_lastQuery.isNotEmpty) {
-        _searchPage = 1;
-        _searchHasMore = true;
-        _players = [];
-        searchPlayers(_lastQuery);
-      }
+      _searchPage = 1;
+      _searchHasMore = true;
+      _players = [];
+      searchPlayers(_lastQuery);
       notifyListeners();
     }
   }
@@ -99,16 +97,11 @@ class TtPlayerProvider with ChangeNotifier {
   void onSearchChanged(String query) {
     _lastQuery = query;
     if (_debounce?.isActive ?? false) _debounce!.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), () {
-      if (query.isNotEmpty) {
-        _searchPage = 1;
-        _searchHasMore = true;
-        _players = [];
-        searchPlayers(query);
-      } else {
-        _players = [];
-        notifyListeners();
-      }
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      _searchPage = 1;
+      _searchHasMore = true;
+      _players = [];
+      searchPlayers(query.trim());
     });
   }
 
@@ -154,9 +147,10 @@ class TtPlayerProvider with ChangeNotifier {
   }
 
   void clearSearch() {
-    _players = [];
     _lastQuery = '';
-    notifyListeners();
+    _searchPage = 1;
+    _searchHasMore = true;
+    searchPlayers('');
   }
 
   @override
