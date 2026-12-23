@@ -31690,7 +31690,7 @@ $iQ5:1}
 A.aGM.prototype={
 $1(a){var s=A.dx().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/95122026668d749d712dbdb069255e7385e5029f/":s)+a},
+return(s==null?"https://www.gstatic.com/flutter-canvaskit/9cd60c2018612c4602571f959abc20236181c996/":s)+a},
 $S:64}
 A.Ne.prototype={
 m(){if(this.b)return
