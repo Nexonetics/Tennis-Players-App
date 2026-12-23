@@ -17,7 +17,6 @@ import {
   BadgeDollarSign,
 } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
-import { AccountMenu } from './AccountMenu';
 import { UnifiedAthlete } from '@/types';
 import { searchAllAthletes } from '@/lib/localDataService';
 import { useOverlay } from '@/hooks/useOverlay';
@@ -529,7 +528,6 @@ export const Header: React.FC = () => {
           >
             <Search className="w-5 h-5" strokeWidth={1.9} />
           </button>
-          <AccountMenu />
         </div>
       </div>
 

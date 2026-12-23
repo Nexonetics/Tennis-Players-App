@@ -11,7 +11,7 @@ Writes web/src/data/json/college_basketball.json, which the Next.js site reads.
 Caching: the JSON file is the cache. The site only ever reads that file, and
 this script pulls odds at most once per --max-age-hours (default 20), so it is
 safe to run as often as you like; extra runs exit without spending credits.
-The backend runs it once a day at 4pm IST (Amazon EventBridge Scheduler, see
+The backend runs it once a day at 8:45am ET (Amazon EventBridge Scheduler, see
 backend/schedule_odds_refresh.sh) and stores the result in the database;
 .github/workflows/college_basketball_odds.yml (manual) runs this script to update the
 snapshot bundled with the site.

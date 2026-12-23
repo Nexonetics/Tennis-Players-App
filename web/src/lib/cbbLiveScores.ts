@@ -84,6 +84,17 @@ export function recentEspnDays(count: number, now: number): string[] {
   );
 }
 
+/** Today and the next `count - 1` Eastern days, oldest first: ["20261207", "20261208", ...]. */
+export function upcomingEspnDays(count: number, now: number): string[] {
+  const today = espnDay(new Date(now).toISOString());
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(4, 6)) - 1;
+  const day = Number(today.slice(6, 8));
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(year, month, day + i)).toISOString().slice(0, 10).replace(/-/g, ''),
+  );
+}
+
 /** "20261206" -> "Sun, Dec 6". */
 export function formatEspnDay(day: string): string {
   const date = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)), 12));

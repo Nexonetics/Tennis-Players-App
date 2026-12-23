@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Schedule the daily college basketball odds pull with Amazon EventBridge Scheduler.
-# Every day at 4:00pm India time the scheduler invokes the API Lambda directly with
+# Every day at 8:45am US Eastern time the scheduler invokes the API Lambda directly with
 # {"task": "refresh_college_basketball"} (handled by app/scheduled.py), which pulls odds
 # and records and saves them to the database, like the "Fetch latest odds" button.
 # ~6 Odds API credits per run of the 500/month free plan.
@@ -19,9 +19,9 @@ FUNCTION="${FUNCTION:-tennis-players-api}"
 REGION="${REGION:-us-east-1}"
 SCHEDULE="${SCHEDULE:-college-basketball-odds-daily}"
 ROLE="${ROLE:-college-basketball-odds-scheduler}"
-# 16:00 every day in TIMEZONE. The scheduler applies the time zone, so this stays 4:00pm IST.
-CRON="${CRON:-cron(0 16 * * ? *)}"
-TIMEZONE="${TIMEZONE:-Asia/Kolkata}"
+# 08:45 every day in TIMEZONE. The scheduler applies the time zone, so this stays 8:45am ET through DST.
+CRON="${CRON:-cron(45 8 * * ? *)}"
+TIMEZONE="${TIMEZONE:-America/New_York}"
 
 FUNCTION_ARN=$(aws lambda get-function --region "$REGION" --function-name "$FUNCTION" \
   --query 'Configuration.FunctionArn' --output text)

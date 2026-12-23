@@ -211,7 +211,7 @@ function NewAlertForm({
         </h2>
         <p className="mt-1 text-xs sm:text-sm text-slate-500">
           We&apos;ll email <span className="font-semibold text-slate-700">{user.email}</span> when a team&apos;s best
-          moneyline is at or better than your price. Odds update once a day, around 4pm IST.
+          moneyline is at or better than your price. Odds update once a day, around 8:45am ET.
         </p>
       </div>
 

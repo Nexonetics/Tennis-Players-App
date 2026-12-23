@@ -17,6 +17,7 @@ import {
   formatEspnDay,
   recentEspnDays,
   scoreboardSlug,
+  upcomingEspnDays,
   type CbbLiveScore,
   type EspnCbbGame,
 } from '@/lib/cbbLiveScores';
@@ -25,6 +26,8 @@ import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketb
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
 // so games that tipped off long ago are almost certainly over.
 const HIDE_GAMES_STARTED_HOURS_AGO = 4;
+/** Eastern days (today onward) of ESPN games listed under "More games without betting lines". */
+const UPCOMING_ESPN_DAYS = 3;
 const STANDINGS_PAGE_SIZE = 50;
 /** The odds pull runs once a day (.github/workflows/college_basketball_odds.yml), so older than this is stale. */
 const ODDS_STALE_HOURS = 20;
@@ -518,8 +521,12 @@ function ResultCard({ game, teamsById }: { game: EspnCbbGame; teamsById: Map<str
   return (
     <article className="bg-white border border-slate-100 rounded-2xl shadow-xs px-4 py-3">
       <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500">
-        <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-900 text-white whitespace-nowrap">
-          {game.status || 'Final'}
+        <span
+          className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full whitespace-nowrap ${
+            game.state === 'pre' ? 'bg-slate-100 text-slate-600' : game.state === 'live' ? 'bg-brand-pink text-white' : 'bg-slate-900 text-white'
+          }`}
+        >
+          {game.state === 'pre' ? 'No lines yet' : game.status || 'Final'}
         </span>
         <span className="flex items-center gap-1.5 whitespace-nowrap">
           <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -535,7 +542,9 @@ function ResultCard({ game, teamsById }: { game: EspnCbbGame; teamsById: Map<str
               <TeamLogo src={r.logo} name={r.name} size={28} />
               <span className={`min-w-0 truncate text-sm font-bold ${tone}`}>{r.name}</span>
               {r.record && <span className="shrink-0 text-xs font-semibold text-slate-400">({r.record})</span>}
-              <span className={`ml-auto pl-2 text-lg font-extrabold tabular-nums ${tone}`}>{r.score ?? '–'}</span>
+              {game.state !== 'pre' && (
+                <span className={`ml-auto pl-2 text-lg font-extrabold tabular-nums ${tone}`}>{r.score ?? '–'}</span>
+              )}
             </div>
           );
         })}
@@ -565,7 +574,7 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
         {stale
           ? 'Lines have probably moved since, so check the current price with the sportsbook before betting. '
           : ''}
-        Odds refresh once a day, around 4pm IST (early morning ET).
+        Odds refresh once a day, around 8:45am ET (7:15pm IST).
       </p>
     </div>
   );
@@ -672,6 +681,16 @@ function UpcomingGames({
       });
   }, [league, now, teamsById]);
 
+  // Every other Division I game ESPN lists (sportsbooks skip many, e.g. vs non-D-I opponents).
+  const espnDays = useMemo(() => upcomingEspnDays(UPCOMING_ESPN_DAYS, now), [now]);
+  const scoreboard = useCbbFinishedGames(scoreboardSlug(league.odds_sport_key), espnDays);
+  const noLines = useMemo(() => {
+    const open = scoreboard.flatMap((d) => d.games).filter((g) => g.state === 'pre' || g.state === 'live');
+    const onBoard = new Set(league.games.map((g) => findEspnGame(g, open)?.id));
+    return open.filter((g) => !onBoard.has(g.id)).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  }, [scoreboard, league]);
+  const noLinesSection = <NoLinesGames games={noLines} teamsById={teamsById} />;
+
   const showFinishedButton = (
     <button type="button" onClick={onShowFinished} className={`mt-3 ${LINK_BUTTON_CLASS}`}>
       See finished games →
@@ -680,12 +699,15 @@ function UpcomingGames({
 
   if (league.odds_status === 'inactive') {
     return (
-      <div className={EMPTY_CARD_CLASS}>
-        <p className="text-slate-700 font-semibold">No {league.title} betting lines are posted right now.</p>
-        <p className="text-slate-500 text-sm mt-1">
-          The Odds API has no active games for this league. Team records are still current — see the Team Records tab.
-        </p>
-        {showFinishedButton}
+      <div className="flex flex-col gap-5">
+        <div className={EMPTY_CARD_CLASS}>
+          <p className="text-slate-700 font-semibold">No {league.title} betting lines are posted right now.</p>
+          <p className="text-slate-500 text-sm mt-1">
+            The Odds API has no active games for this league. Team records are still current — see the Team Records tab.
+          </p>
+          {showFinishedButton}
+        </div>
+        {noLinesSection}
       </div>
     );
   }
@@ -696,12 +718,15 @@ function UpcomingGames({
 
   if (upcoming.length === 0) {
     return (
-      <div className={EMPTY_CARD_CLASS}>
-        <p className="text-slate-700 font-semibold">
-          {finishedCount > 0 ? 'Every game in the latest odds pull has finished.' : 'No upcoming games in the latest odds pull.'}
-        </p>
-        <p className="text-slate-500 text-sm mt-1">Odds last pulled {timeAgo(league.odds_updated_at, now)}.</p>
-        {showFinishedButton}
+      <div className="flex flex-col gap-5">
+        <div className={EMPTY_CARD_CLASS}>
+          <p className="text-slate-700 font-semibold">
+            {finishedCount > 0 ? 'Every game in the latest odds pull has finished.' : 'No upcoming games in the latest odds pull.'}
+          </p>
+          <p className="text-slate-500 text-sm mt-1">Odds last pulled {timeAgo(league.odds_updated_at, now)}.</p>
+          {showFinishedButton}
+        </div>
+        {noLinesSection}
       </div>
     );
   }
@@ -795,7 +820,32 @@ function UpcomingGames({
           ))}
         </div>
       )}
+
+      {filter === 'all' && noLinesSection}
     </div>
+  );
+}
+
+/** ESPN Division I games (upcoming or live) that aren't on the odds board. */
+function NoLinesGames({ games, teamsById }: { games: EspnCbbGame[]; teamsById: Map<string, CbbTeam> }) {
+  if (games.length === 0) return null;
+  return (
+    <section aria-labelledby="no-lines-games" className="flex flex-col gap-2.5">
+      <div>
+        <h3 id="no-lines-games" className="text-sm font-extrabold text-slate-900">
+          More games without betting lines <span className="text-slate-400 tabular-nums">{games.length}</span>
+        </h3>
+        <p className="text-xs text-slate-500 font-medium">
+          Other Division I games from ESPN. Sportsbooks often skip games against non-Division I teams, and lines can
+          appear closer to tip-off.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        {games.map((g) => (
+          <ResultCard key={g.id} game={g} teamsById={teamsById} />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -1205,8 +1255,6 @@ export default function CollegeBasketballPage() {
         if (cancelled) return;
         setData(d);
         setNow(Date.now());
-        // Alert emails link to #alerts.
-        if (window.location.hash === '#alerts') setTab('alerts');
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
@@ -1228,7 +1276,6 @@ export default function CollegeBasketballPage() {
               [
                 ['games', 'Games & Odds'],
                 ['teams', 'Team Records'],
-                ['alerts', 'Alerts'],
               ] as const
             ).map(([value, label]) => (
               <button
