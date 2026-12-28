@@ -260,6 +260,43 @@ export interface KalshiGameDetail {
   props: { category: string; players: { name: string; lines: [string, number | null, number][] }[] }[];
 }
 
+export interface KalshiTennisPlayer {
+  name: string;
+  prob: number | null;
+  ask: number | null;
+  /** From the ESPN ATP / WTA top 150, when the player is in it. */
+  rank?: number;
+  points?: number;
+  country?: string;
+  flag?: string;
+}
+
+export interface KalshiTennisMatch {
+  event: string;
+  url: string;
+  tournament: string;
+  start: string;
+  state: 'upcoming' | 'live' | 'final';
+  /** Index into players of the winner, once settled. */
+  winner: 0 | 1 | null;
+  players: KalshiTennisPlayer[];
+}
+
+/** GET /kalshi/tennis: every open or recently finished Kalshi tennis match, and tournament-winner markets. */
+export interface KalshiTennisBoard {
+  fetched_at: string;
+  tours: { key: string; label: string; matches: KalshiTennisMatch[] }[];
+  futures: {
+    event: string;
+    tour: 'atp' | 'wta';
+    title: string;
+    subtitle?: string | null;
+    close?: string | null;
+    url: string;
+    players: { name: string; prob: number }[];
+  }[];
+}
+
 /** GET /odds/{sport}/kalshi: Kalshi prices keyed by league, then odds-board game id. */
 export interface KalshiPrices {
   fetched_at: string | null;

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign, CircleDot, Shield, Medal, GraduationCap, ChevronDown } from 'lucide-react';
+import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign, CircleDot, Shield, Medal, GraduationCap, ChevronDown, Activity } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { sportCategories } from '@/data/dummyData';
 import { getAssetUrl } from '@/lib/getAssetUrl';
@@ -38,6 +38,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
     { id: 'nba', label: 'NBA', href: '/nba', icon: CircleDot },
     { id: 'nfl', label: 'NFL', href: '/nfl', icon: Shield },
     { id: 'tennis-odds', label: 'Tennis', href: '/tennis-odds', icon: Medal },
+    { id: 'kalshi-tennis', label: 'Kalshi Tennis', href: '/kalshi-tennis', icon: Activity },
   ];
   const oddsActive = oddsItems.some((item) => isActivePath(activePath, item.href));
 

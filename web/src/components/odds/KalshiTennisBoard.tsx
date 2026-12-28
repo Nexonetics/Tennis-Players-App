@@ -1,0 +1,330 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Clock, Loader2 } from 'lucide-react';
+import { getKalshiTennis } from '@/lib/localDataService';
+import type { KalshiTennisBoard as Board, KalshiTennisMatch } from '@/types';
+
+const POLL_MS = 60_000;
+type View = 'matches' | 'futures';
+type MatchState = KalshiTennisMatch['state'];
+
+const STATE_TABS: [MatchState, string][] = [
+  ['upcoming', 'Upcoming'],
+  ['live', 'Live'],
+  ['final', 'Finished'],
+];
+const FUTURES_SHOWN = 8;
+
+const pct = (p: number | null | undefined) => (p == null ? '–' : p < 0.01 ? '<1%' : `${Math.round(p * 100)}%`);
+const formatTime = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+
+function chipClass(active: boolean) {
+  return `shrink-0 px-3.5 py-2 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+    active ? 'bg-slate-900 text-white border-transparent' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+  }`;
+}
+
+/** Every Kalshi tennis match (ATP, WTA, Challengers, ITF, doubles) and the tournament-winner markets. */
+export function KalshiTennisBoard() {
+  const [board, setBoard] = useState<Board | null | undefined>(undefined);
+  const [view, setView] = useState<View>('matches');
+  const [state, setState] = useState<MatchState>('upcoming');
+  const [tour, setTour] = useState('all');
+  const [futuresTour, setFuturesTour] = useState<'all' | 'atp' | 'wta'>('all');
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      getKalshiTennis().then((b) => !cancelled && setBoard((prev) => b ?? prev ?? null));
+    };
+    load();
+    const timer = window.setInterval(load, POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const tours = useMemo(() => board?.tours ?? [], [board]);
+  const counts = useMemo(() => {
+    const c: Record<MatchState, number> = { upcoming: 0, live: 0, final: 0 };
+    for (const t of tours) for (const m of t.matches) c[m.state] += 1;
+    return c;
+  }, [tours]);
+  const toursInState = tours
+    .map((t) => ({ ...t, matches: t.matches.filter((m) => m.state === state) }))
+    .filter((t) => t.matches.length > 0);
+  const shownTour = toursInState.some((t) => t.key === tour) ? tour : 'all';
+  const matches = toursInState
+    .filter((t) => shownTour === 'all' || t.key === shownTour)
+    .flatMap((t) => t.matches.map((m) => ({ ...m, tourLabel: t.label })))
+    .sort((a, b) => (state === 'final' ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)));
+
+  // Group by tournament, keeping the order of each group's first match.
+  const groups: { name: string; matches: typeof matches }[] = [];
+  for (const m of matches) {
+    const name = `${m.tourLabel} · ${m.tournament || 'Tennis'}`;
+    const group = groups.find((g) => g.name === name);
+    if (group) group.matches.push(m);
+    else groups.push({ name, matches: [m] });
+  }
+
+  const futures = (board?.futures ?? []).filter((f) => futuresTour === 'all' || f.tour === futuresTour);
+
+  return (
+    <div className="flex flex-col gap-5 sm:gap-6 w-full max-w-6xl mx-auto pb-12">
+      <h1 className="sr-only">Kalshi Tennis</h1>
+
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div className="flex bg-white rounded-full p-1 border border-slate-200 shadow-xs">
+          {(
+            [
+              ['matches', 'Matches'],
+              ['futures', 'Tournament winners'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className={`flex-1 md:flex-none px-2.5 sm:px-6 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                view === value ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+          Live prices from Kalshi, every ATP, WTA, Challenger and ITF match it lists · refreshes every minute
+        </p>
+      </div>
+
+      {board === undefined ? (
+        <p className="flex items-center justify-center gap-2 py-16 text-sm font-medium text-slate-500">
+          <Loader2 className="w-5 h-5 animate-spin text-brand-pink" aria-hidden="true" />
+          Loading Kalshi tennis…
+        </p>
+      ) : board === null ? (
+        <div className="bg-white rounded-3xl p-8 text-center border border-slate-200 text-sm text-slate-600">
+          Couldn&apos;t reach Kalshi. Retrying every minute.
+        </div>
+      ) : view === 'matches' ? (
+        <div className="flex flex-col gap-4">
+          <div
+            className="flex gap-4 sm:gap-6 overflow-x-auto scrollbar-hide shadow-[inset_0_-1px_0_var(--color-slate-200)]"
+            role="group"
+            aria-label="Match status"
+          >
+            {STATE_TABS.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={state === value}
+                onClick={() => setState(value)}
+                className={`shrink-0 border-b-2 px-1 pt-1 pb-2.5 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  state === value ? 'border-brand-pink text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {label} <span className="opacity-60 tabular-nums">{counts[value]}</span>
+              </button>
+            ))}
+          </div>
+
+          {toursInState.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0" role="group" aria-label="Tour">
+              <button type="button" aria-pressed={shownTour === 'all'} onClick={() => setTour('all')} className={chipClass(shownTour === 'all')}>
+                All tours <span className="opacity-60 tabular-nums">{toursInState.reduce((n, t) => n + t.matches.length, 0)}</span>
+              </button>
+              {toursInState.map((t) => (
+                <button key={t.key} type="button" aria-pressed={shownTour === t.key} onClick={() => setTour(t.key)} className={chipClass(shownTour === t.key)}>
+                  {t.label} <span className="opacity-60 tabular-nums">{t.matches.length}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {groups.length === 0 ? (
+            <div className="bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 shadow-xs">
+              <p className="text-slate-700 font-semibold">
+                No {state === 'final' ? 'finished' : state} tennis matches on Kalshi right now.
+              </p>
+              <p className="text-slate-500 text-sm mt-1">
+                {state === 'live'
+                  ? 'Matches move here once they start.'
+                  : state === 'final'
+                    ? 'Results from the last three days show here.'
+                    : 'ATP and WTA match markets open as the new season starts in early January; the Australian Open begins 17 January.'}
+              </p>
+            </div>
+          ) : (
+            groups.map((g) => (
+              <section key={g.name} className="flex flex-col gap-2.5" aria-label={g.name}>
+                <h2 className="text-[11px] uppercase tracking-wider font-extrabold text-slate-500">
+                  {g.name} <span className="font-semibold text-slate-400">· {g.matches.length}</span>
+                </h2>
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {g.matches.map((m) => (
+                    <MatchCard key={m.event} match={m} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="flex gap-2" role="group" aria-label="Tour">
+            {(
+              [
+                ['all', 'All'],
+                ['atp', 'ATP'],
+                ['wta', 'WTA'],
+              ] as const
+            ).map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={futuresTour === value} onClick={() => setFuturesTour(value)} className={chipClass(futuresTour === value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {futures.length === 0 ? (
+            <div className="bg-white rounded-3xl p-8 text-center border border-slate-200 text-sm text-slate-600">
+              No tournament-winner markets open on Kalshi right now.
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {futures.map((f) => (
+                <FuturesCard key={f.event} market={f} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <p className="flex items-start gap-2 text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+        <Clock className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+        Prices are Kalshi&apos;s live bid/ask midpoint: the cost of a contract that pays $1 if it happens, i.e. the market&apos;s
+        probability. Ranks are from the ESPN ATP / WTA top 150. Estimates only, not betting advice. Please bet responsibly.
+      </p>
+    </div>
+  );
+}
+
+function MatchCard({ match }: { match: KalshiTennisMatch & { tourLabel: string } }) {
+  const final = match.state === 'final';
+  return (
+    <article
+      className={`rounded-2xl px-4 py-3 ${
+        match.state === 'live' ? 'border-2 border-[#FA2E72]/60 bg-gradient-to-b from-[#FDF2F4] to-white' : 'bg-white border border-slate-100 shadow-xs'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-500">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{formatTime(match.start)}</span>
+          {match.state === 'live' && (
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-brand-pink text-white">Live</span>
+          )}
+          {final && (
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-900 text-white">Final</span>
+          )}
+        </span>
+        <a
+          href={match.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline"
+        >
+          Kalshi ↗
+        </a>
+      </div>
+      <div className="mt-1.5 divide-y divide-slate-100">
+        {match.players.map((p, i) => {
+          const lost = final && match.winner !== i;
+          return (
+            <div key={p.name} className="flex items-center gap-2.5 py-2">
+              {p.flag ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.flag} alt={p.country ?? ''} className="w-5 h-auto rounded-sm shrink-0" loading="lazy" />
+              ) : (
+                <span className="w-5 shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className={`flex items-center gap-1.5 min-w-0 text-sm font-bold ${lost ? 'text-slate-400' : 'text-slate-900'}`}>
+                  <span className="truncate">{p.name}</span>
+                  {final && match.winner === i && <Check className="w-4 h-4 shrink-0 text-emerald-600" aria-label="won" />}
+                </div>
+                {p.rank != null && (
+                  <div className="text-[11px] font-semibold text-slate-400">
+                    #{p.rank}
+                    {p.points != null && ` · ${p.points.toLocaleString()} pts`}
+                    {p.country && ` · ${p.country}`}
+                  </div>
+                )}
+              </div>
+              {final ? (
+                <span className={`text-xs font-bold ${lost ? 'text-slate-400' : 'text-emerald-700'}`}>{lost ? 'Lost' : 'Won'}</span>
+              ) : (
+                <div className="text-right shrink-0">
+                  <div className="text-base font-extrabold tabular-nums text-slate-900">{pct(p.prob)}</div>
+                  {p.ask !== null && <div className="text-[10px] font-semibold text-slate-400 tabular-nums">Yes {Math.round(p.ask * 100)}¢</div>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+function FuturesCard({ market }: { market: Board['futures'][number] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? market.players : market.players.slice(0, FUTURES_SHOWN);
+  const top = market.players[0]?.prob || 1;
+  return (
+    <article className="bg-white border border-slate-100 shadow-xs rounded-2xl px-4 py-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-extrabold text-slate-900">{market.title}</h3>
+          {market.close && (
+            <p className="text-[11px] font-medium text-slate-400">
+              Settles {new Date(market.close).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+            </p>
+          )}
+        </div>
+        <a href={market.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[11px] font-bold text-emerald-700 hover:underline">
+          Kalshi ↗
+        </a>
+      </div>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {shown.map((p) => (
+          <li key={p.name} className="flex items-center gap-2 text-xs">
+            <span className="w-36 sm:w-44 shrink-0 truncate font-semibold text-slate-700">{p.name}</span>
+            <span className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
+              <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(2, (p.prob / top) * 100)}%` }} />
+            </span>
+            <span className="w-10 text-right font-extrabold tabular-nums text-slate-900">{pct(p.prob)}</span>
+          </li>
+        ))}
+      </ul>
+      {market.players.length > FUTURES_SHOWN && (
+        <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-xs font-bold text-brand-pink hover:text-brand-pink-dark cursor-pointer">
+          {all ? 'Show top 8' : `Show all ${market.players.length}`}
+        </button>
+      )}
+    </article>
+  );
+}

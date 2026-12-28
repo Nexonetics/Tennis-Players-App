@@ -8,6 +8,7 @@ import {
   CollegeBasketballData,
   KalshiGameDetail,
   KalshiPrices,
+  KalshiTennisBoard,
 } from '@/types';
 import { API_BASE_URL } from './api';
 
@@ -712,6 +713,19 @@ export async function getKalshiGameDetail(sport: OddsSport, gameId: string): Pro
       signal: AbortSignal.timeout(30_000),
     });
     return res.ok ? ((await res.json()) as KalshiGameDetail) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every Kalshi tennis match (all tours) and tournament-winner markets. */
+export async function getKalshiTennis(): Promise<KalshiTennisBoard | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/kalshi/tennis`, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as KalshiTennisBoard;
+    return Array.isArray(data?.tours) ? data : null;
   } catch {
     return null;
   }

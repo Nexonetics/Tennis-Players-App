@@ -70,15 +70,18 @@ _SYNONYMS = {"miss": "mississippi", "ul": "louisiana", "state": "st", "saint": "
 
 
 def _get(client: httpx.Client, path: str, params: dict) -> dict:
-    for attempt in range(3):
+    for attempt in range(4):
+        wait = 1 + attempt
         try:
             resp = client.get(API_URL + path, params=params)
             if resp.status_code != 429 and resp.status_code < 500:
                 break
+            if resp.status_code == 429:  # rate limited: back off longer
+                wait = float(resp.headers.get("retry-after") or 2 * (attempt + 1))
         except httpx.TransportError:
-            if attempt == 2:
+            if attempt == 3:
                 raise
-        time.sleep(1 + attempt)
+        time.sleep(min(wait, 8))
     resp.raise_for_status()
     return resp.json()
 
@@ -412,3 +415,128 @@ def game_detail(payload: dict, game_id: str) -> dict | None:
                 })
         return {"tipoff": tip, "history": history, "live": live, "props": props}
     return None
+
+
+# --- Tennis board (every Kalshi tennis match, not just the odds board) -------------------------------------------
+
+TENNIS_TOURS = [
+    ("atp", "ATP", ["KXATPMATCH"]),
+    ("wta", "WTA", ["KXWTAMATCH"]),
+    ("atp-challenger", "ATP Challenger", ["KXATPCHALLENGERMATCH", "KXCHALLENGERMATCH"]),
+    ("wta-challenger", "WTA Challenger", ["KXWTACHALLENGERMATCH"]),
+    ("itf-men", "ITF Men", ["KXITFMATCH"]),
+    ("itf-women", "ITF Women", ["KXITFWMATCH"]),
+    ("doubles", "Doubles", ["KXATPDOUBLES", "KXWTADOUBLES", "KXATPCHALLENGERDOUBLES", "KXITFDOUBLES", "KXITFWDOUBLES"]),
+]
+TENNIS_FUTURES = [("atp", "KXATP"), ("wta", "KXWTA"), ("atp", "KXATP1RANK"), ("wta", "KXWTA1RANK")]
+TENNIS_FINISHED_DAYS = 3
+
+
+def _events(series: str, status: str, ttl: float) -> list[dict]:
+    """Events with their markets: open ones, or those settled in the last TENNIS_FINISHED_DAYS."""
+
+    def load() -> list[dict]:
+        params: dict = {"series_ticker": series, "status": status, "with_nested_markets": "true", "limit": 200}
+        if status == "settled":
+            params["min_close_ts"] = int(time.time()) - TENNIS_FINISHED_DAYS * 86400
+        events: list[dict] = []
+        with httpx.Client(timeout=10) as client:
+            for _ in range(MAX_PAGES):
+                data = _get(client, "/events", params)
+                events.extend(data.get("events") or [])
+                params["cursor"] = data.get("cursor") or ""
+                if not params["cursor"]:
+                    break
+        return events
+
+    return _cached(("events", series, status), ttl, load)
+
+
+def _rank_index(payload: dict | None) -> dict[str, dict]:
+    """Folded player name → rank, points, country, flag from the stored ESPN rankings."""
+    index: dict[str, dict] = {}
+    for league in ((payload or {}).get("leagues") or {}).values():
+        for t in league.get("teams") or []:
+            if t.get("rank"):
+                index[" ".join(_tokens(t.get("name", "")))] = {
+                    "rank": t["rank"], "points": t.get("points"), "country": t.get("conference"), "flag": t.get("logo"),
+                }
+    return index
+
+
+def _tennis_match(event: dict, series: str, ranks: dict[str, dict], now: float) -> dict | None:
+    markets = event.get("markets") or []
+    if len(markets) != 2:
+        return None
+    start = markets[0].get("occurrence_datetime") or markets[0].get("expected_expiration_time")
+    try:
+        start_ts = datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+    winner = next((i for i, m in enumerate(markets) if m.get("result") == "yes"), None)
+    if winner is None and any(m.get("status") != "active" for m in markets):
+        return None  # closed but not settled yet, or voided
+    players = []
+    for m in markets:
+        name = m.get("yes_sub_title") or ""
+        player = {"name": name, "prob": _prob(m) if winner is None else None, "ask": _price(m.get("yes_ask_dollars"))}
+        player.update(ranks.get(" ".join(_tokens(name)), {}))
+        players.append(player)
+    return {
+        "event": event.get("event_ticker"),
+        "url": MARKET_URL.format(series=series.lower()),
+        "tournament": (event.get("product_metadata") or {}).get("competition") or "",
+        "start": start,
+        "state": "final" if winner is not None else "live" if start_ts <= now else "upcoming",
+        "winner": winner,
+        "players": players,
+    }
+
+
+def _futures_prob(market: dict) -> float | None:
+    """Bid/ask mid; the last trade only when the spread is wide and the trade sits inside it (old trades mislead)."""
+    bid, ask = _price(market.get("yes_bid_dollars")) or 0.0, _price(market.get("yes_ask_dollars"))
+    last = _price(market.get("last_price_dollars"))
+    if ask is None:
+        return last if last is not None and last >= bid else (bid or None)
+    if ask - bid > 0.1 and last is not None and bid <= last <= ask:
+        return last
+    return round((bid + ask) / 2, 4)
+
+
+def tennis_board(rankings_payload: dict | None) -> dict:
+    """Every open or recently finished Kalshi tennis match, by tour, plus tournament-winner and #1-ranking markets."""
+    ranks = _rank_index(rankings_payload)
+    jobs = [(s, st, PRICE_TTL if st == "open" else SLOW_TTL) for _, _, ss in TENNIS_TOURS for s in ss for st in ("open", "settled")]
+    jobs += [(s, "open", SLOW_TTL) for _, s in TENNIS_FUTURES]
+    with ThreadPoolExecutor(max_workers=4) as pool:  # Kalshi rate-limits bursts
+        fetched = dict(zip(jobs, pool.map(lambda j: _safe(lambda: _events(*j), []), jobs)))
+
+    now = time.time()
+    tours = []
+    for key, label, series_list in TENNIS_TOURS:
+        matches = [
+            m
+            for s in series_list
+            for st in ("open", "settled")
+            for e in fetched[(s, st, PRICE_TTL if st == "open" else SLOW_TTL)]
+            if (m := _tennis_match(e, s, ranks, now))
+        ]
+        tours.append({"key": key, "label": label, "matches": sorted(matches, key=lambda m: m["start"])})
+
+    futures = []
+    for tour, s in TENNIS_FUTURES:
+        for e in fetched[(s, "open", SLOW_TTL)]:
+            players = sorted(
+                ({"name": m.get("yes_sub_title"), "prob": p} for m in e.get("markets") or [] if (p := _futures_prob(m)) is not None),
+                key=lambda p: p["prob"],
+                reverse=True,
+            )
+            if players:
+                close = (e.get("markets") or [{}])[0].get("expected_expiration_time")
+                futures.append({
+                    "event": e.get("event_ticker"), "tour": tour, "title": e.get("title"), "subtitle": e.get("sub_title"),
+                    "close": close, "url": MARKET_URL.format(series=s.lower()), "players": players,
+                })
+    futures.sort(key=lambda f: f.get("close") or "")
+    return {"fetched_at": datetime.now(timezone.utc).isoformat(), "tours": tours, "futures": futures}

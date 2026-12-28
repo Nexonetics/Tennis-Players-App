@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Home, Trophy, Search, ArrowLeftRight, BadgeDollarSign, CircleDot, Shield, Medal, GraduationCap, ChevronDown } from 'lucide-react';
+import { Home, Trophy, Search, ArrowLeftRight, BadgeDollarSign, CircleDot, Shield, Medal, GraduationCap, ChevronDown, Activity } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { getAssetUrl } from '@/lib/getAssetUrl';
 import { isActivePath } from '@/lib/nav';
@@ -31,6 +31,7 @@ const oddsItems: NavItem[] = [
   { id: 'nba', label: 'NBA', href: '/nba', icon: CircleDot, title: 'NBA odds' },
   { id: 'nfl', label: 'NFL', href: '/nfl', icon: Shield, title: 'NFL odds' },
   { id: 'tennis-odds', label: 'Tennis', href: '/tennis-odds', icon: Medal, title: 'Tennis odds' },
+  { id: 'kalshi-tennis', label: 'Kalshi Tennis', href: '/kalshi-tennis', icon: Activity, title: 'Every Kalshi tennis match' },
 ];
 
 function NavLink({ item, href, isActive, nested = false }: { item: NavItem; href: string; isActive: boolean; nested?: boolean }) {
