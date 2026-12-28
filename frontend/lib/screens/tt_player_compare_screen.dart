@@ -690,13 +690,13 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       child: Column(
         children: [
           _buildSummaryCard(a, b),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildStatsSummary(a, b),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildRankingComparisonSection(a, b),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildOverallEdge(a, b),
-          const SizedBox(height: 40),
+          const SizedBox(height: 16),
         ],
       ),
     );

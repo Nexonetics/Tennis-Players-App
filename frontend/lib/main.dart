@@ -67,6 +67,7 @@ class TennisApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF8FAFC),
         dividerColor: const Color(0xFFF1F5F9),
         appBarTheme: const AppBarTheme(
+          toolbarHeight: 48,
           centerTitle: true,
           backgroundColor: Color(0xFFF8FAFC),
           surfaceTintColor: Colors.transparent,
@@ -74,7 +75,7 @@ class TennisApp extends StatelessWidget {
           elevation: 0,
           titleTextStyle: TextStyle(
             color: Color(0xFF0F172A),
-            fontSize: 19,
+            fontSize: 17,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.3,
           ),
@@ -363,10 +364,10 @@ class _MainNavigationState extends State<MainNavigation> {
           ],
         ),
         bottomNavigationBar: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Container(
-            height: 60,
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+            height: 54,
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(999),
@@ -468,18 +469,18 @@ class _SportCategoryBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Container(
-      height: 58,
-      margin: const EdgeInsets.only(top: 4),
+      height: 46,
+      margin: const EdgeInsets.only(top: 2, bottom: 2),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         itemCount: SportProvider.allSports.length,
         itemBuilder: (context, index) {
           final sport = SportProvider.allSports[index];
           final isSelected = currentSport.type == sport.type;
 
           return Padding(
-            padding: const EdgeInsets.only(right: 8, bottom: 8),
+            padding: const EdgeInsets.only(right: 8, bottom: 4),
             child: Semantics(
               button: true,
               selected: isSelected,
@@ -508,16 +509,16 @@ class _SportCategoryBar extends StatelessWidget {
                   },
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
+                      minWidth: 44,
+                      minHeight: 38,
                     ),
                     child: AnimatedContainer(
                       duration: reduceMotion
                           ? Duration.zero
                           : const Duration(milliseconds: 200),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
+                        horizontal: 13,
+                        vertical: 7,
                       ),
                       decoration: BoxDecoration(
                         color: isSelected ? _kBrandPink : Colors.white,

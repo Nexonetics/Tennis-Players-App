@@ -57,12 +57,12 @@ class _BasketballTeamSearchScreenState extends State<BasketballTeamSearchScreen>
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Icon(Icons.sports_basketball,
-                  color: Color(0xFFE65100), size: 18),
-              const SizedBox(width: 8),
+                  color: Color(0xFFE65100), size: 17),
+              const SizedBox(width: 6),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -70,15 +70,15 @@ class _BasketballTeamSearchScreenState extends State<BasketballTeamSearchScreen>
                     Text(
                       'National Teams',
                       style: TextStyle(
-                        fontSize: 22,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: -0.5,
+                        letterSpacing: -0.4,
                         color: Color(0xFF1D1D1F),
                       ),
                     ),
                     Text(
                       'Explore basketball teams',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -88,7 +88,7 @@ class _BasketballTeamSearchScreenState extends State<BasketballTeamSearchScreen>
         ),
         // Category Toggle
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
           child: Row(
             children: [
               Expanded(

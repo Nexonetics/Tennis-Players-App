@@ -752,15 +752,15 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
       child: Column(
         children: [
           _buildH2HHero(a, b),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildBioTable(a, b),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           if (hasHistory) ...[
             _buildEventBreakdown(a),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
           ],
           _buildTimelineComparison(a, b),
-          const SizedBox(height: 40),
+          const SizedBox(height: 16),
         ],
       ),
     );
@@ -772,15 +772,15 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
 
   Widget _sectionTitle(String text) => Text(text,
       style: const TextStyle(
-          color: _ink, fontWeight: FontWeight.bold, letterSpacing: 1));
+          color: _ink, fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 0.8));
 
   // ── Hero: photos, names, H2H win count ─────────────────────────
   Widget _buildH2HHero(Player a, Player b) {
     final h = _h2h?.stats;
     return GlassContainer(
-      borderRadius: 20,
+      borderRadius: 16,
       opacity: 0.1,
-      padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
       child: Column(
         children: [
           Row(
@@ -788,7 +788,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
             children: [
               _buildHeroPlayer(a, _colorA),
               Padding(
-                padding: const EdgeInsets.only(top: 14),
+                padding: const EdgeInsets.only(top: 12),
                 child: Column(
                   children: [
                     Row(
@@ -797,11 +797,11 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
                         _buildWinCount(h?.player1Wins, _colorA,
                             h != null && h.player1Wins > h.player2Wins),
                         const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          padding: EdgeInsets.symmetric(horizontal: 6),
                           child: Text('VS',
                               style: TextStyle(
                                   color: Colors.grey,
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.bold)),
                         ),
                         _buildWinCount(h?.player2Wins, _colorB,
@@ -811,8 +811,8 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
                     const Text('WINS',
                         style: TextStyle(
                             color: Colors.grey,
-                            fontSize: 10,
-                            letterSpacing: 1.5,
+                            fontSize: 9.5,
+                            letterSpacing: 1.4,
                             fontWeight: FontWeight.bold)),
                   ],
                 ),
@@ -821,7 +821,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
             ],
           ),
           if (h != null && h.matchesPlayed > 0) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             _buildWinShareBar(h),
           ],
         ],
@@ -833,7 +833,7 @@ class _PlayerCompareScreenState extends State<PlayerCompareScreen>
     return Text(wins?.toString() ?? '-',
         style: TextStyle(
             color: leads ? color : _ink,
-            fontSize: 38,
+            fontSize: 30,
             height: 1.1,
             fontWeight: FontWeight.w800));
   }

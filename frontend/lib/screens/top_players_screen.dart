@@ -46,7 +46,7 @@ class _TopPlayersScreenState extends State<TopPlayersScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -56,15 +56,15 @@ class _TopPlayersScreenState extends State<TopPlayersScreen> {
                     Text(
                       'World Rankings',
                       style: TextStyle(
-                        fontSize: 22,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: -0.5,
+                        letterSpacing: -0.4,
                         color: Color(0xFF1D1D1F),
                       ),
                     ),
                     Text(
                       'Top Tennis Pros',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -73,7 +73,7 @@ class _TopPlayersScreenState extends State<TopPlayersScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Expanded(
           child: playerProvider.isLoading
               ? const Center(child: CircularProgressIndicator())
@@ -82,9 +82,9 @@ class _TopPlayersScreenState extends State<TopPlayersScreen> {
                   : ListView.builder(
                       controller: _scrollController,
                       padding: EdgeInsets.only(
-                        left: 16,
-                        right: 16,
-                        bottom: MediaQuery.of(context).padding.bottom + 140,
+                        left: 14,
+                        right: 14,
+                        bottom: MediaQuery.of(context).padding.bottom + 96,
                       ),
                       itemCount: playerProvider.topPlayers.length +
                           (playerProvider.topPlayersHasMore ? 1 : 0),
@@ -93,19 +93,22 @@ class _TopPlayersScreenState extends State<TopPlayersScreen> {
                           return Opacity(
                             opacity: playerProvider.isFetchingMore ? 1.0 : 0.0,
                             child: const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 32),
+                              padding: EdgeInsets.symmetric(vertical: 24),
                               child: Center(child: CircularProgressIndicator()),
                             ),
                           );
                         }
                         final player = playerProvider.topPlayers[index];
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 12.0),
+                          padding: const EdgeInsets.only(bottom: 8.0),
                           child: GlassContainer(
                             blur: 0,
-                            borderRadius: 20,
+                            borderRadius: 16,
                             child: ListTile(
-                              contentPadding: const EdgeInsets.all(12),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
                               leading: Stack(
                                 alignment: Alignment.bottomRight,
                                 children: [

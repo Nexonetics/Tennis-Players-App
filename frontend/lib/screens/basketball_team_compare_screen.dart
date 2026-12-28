@@ -684,11 +684,11 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       child: Column(
         children: [
           _buildSummaryCard(),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildTimelineComparison(),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           _buildStatsComparison(),
-          const SizedBox(height: 40),
+          const SizedBox(height: 16),
         ],
       ),
     );

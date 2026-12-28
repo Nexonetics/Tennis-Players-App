@@ -45,7 +45,7 @@ class _BasketballTopTeamsScreenState extends State<BasketballTopTeamsScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -54,14 +54,14 @@ class _BasketballTopTeamsScreenState extends State<BasketballTopTeamsScreen> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.stars, color: Color(0xFFE65100), size: 18),
-                        SizedBox(width: 8),
+                        Icon(Icons.stars, color: Color(0xFFE65100), size: 17),
+                        SizedBox(width: 6),
                         Text(
                           'FIBA World Rankings',
                           style: TextStyle(
-                            fontSize: 22,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.4,
                             color: Color(0xFF1D1D1F),
                           ),
                         ),
@@ -69,7 +69,7 @@ class _BasketballTopTeamsScreenState extends State<BasketballTopTeamsScreen> {
                     ),
                     Text(
                       'Official Basketball National Teams',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -79,7 +79,7 @@ class _BasketballTopTeamsScreenState extends State<BasketballTopTeamsScreen> {
         ),
         // Category Toggle
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
           child: Row(
             children: [
               Expanded(

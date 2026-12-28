@@ -45,7 +45,7 @@ class _FootballTopTeamsScreenState extends State<FootballTopTeamsScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -54,14 +54,14 @@ class _FootballTopTeamsScreenState extends State<FootballTopTeamsScreen> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.stars, color: Color(0xFFE4405F), size: 18),
-                        SizedBox(width: 8),
+                        Icon(Icons.stars, color: Color(0xFFE4405F), size: 17),
+                        SizedBox(width: 6),
                         Text(
                           'FIFA Rankings',
                           style: TextStyle(
-                            fontSize: 22,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.4,
                             color: Color(0xFF1D1D1F),
                           ),
                         ),
@@ -69,18 +69,17 @@ class _FootballTopTeamsScreenState extends State<FootballTopTeamsScreen> {
                     ),
                     Text(
                       'Official National Teams',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
               ),
-              // Category Toggle could go here if we wanted, but we'll keep it below for now
             ],
           ),
         ),
         // Category Toggle
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
           child: Row(
             children: [
               Expanded(

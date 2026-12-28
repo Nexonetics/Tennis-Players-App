@@ -46,7 +46,7 @@ class _TtTopPlayersScreenState extends State<TtTopPlayersScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -56,14 +56,14 @@ class _TtTopPlayersScreenState extends State<TtTopPlayersScreen> {
                     Row(
                       children: [
                         Icon(Icons.emoji_events,
-                            color: Color(0xFF0F9D58), size: 18),
+                            color: Color(0xFF0F9D58), size: 17),
                         SizedBox(width: 6),
                         Text(
                           'TT Rankings',
                           style: TextStyle(
-                            fontSize: 22,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.4,
                             color: Color(0xFF1D1D1F),
                           ),
                         ),
@@ -71,7 +71,7 @@ class _TtTopPlayersScreenState extends State<TtTopPlayersScreen> {
                     ),
                     Text(
                       'World Pro Rankings',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -80,7 +80,7 @@ class _TtTopPlayersScreenState extends State<TtTopPlayersScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Expanded(
           child: provider.isLoading
               ? Center(

@@ -56,7 +56,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -66,15 +66,15 @@ class _SearchScreenState extends State<SearchScreen> {
                     Text(
                       'Tennis Search',
                       style: TextStyle(
-                        fontSize: 22,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: -0.5,
+                        letterSpacing: -0.4,
                         color: Color(0xFF1D1D1F),
                       ),
                     ),
                     Text(
                       'Find your favorite athletes',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -84,18 +84,18 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6),
           child: GlassContainer(
-            borderRadius: 20,
+            borderRadius: 14,
             opacity: 0.1,
             child: TextField(
               controller: _controller,
               decoration: const InputDecoration(
                 hintText: 'Search players...',
-                hintStyle: TextStyle(fontSize: 14, color: Colors.grey),
-                prefixIcon: Icon(Icons.search, color: Colors.indigo, size: 20),
+                hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey),
+                prefixIcon: Icon(Icons.search, color: Colors.indigo, size: 19),
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 12),
+                contentPadding: EdgeInsets.symmetric(vertical: 10),
               ),
               onChanged: playerProvider.onSearchChanged,
             ),

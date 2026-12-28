@@ -56,7 +56,7 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
           child: Row(
             children: [
               const Expanded(
@@ -66,14 +66,14 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
                     Row(
                       children: [
                         Icon(Icons.sports_tennis,
-                            color: Color(0xFF0F9D58), size: 18),
+                            color: Color(0xFF0F9D58), size: 17),
                         SizedBox(width: 6),
                         Text(
                           'TT Search',
                           style: TextStyle(
-                            fontSize: 22,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.4,
                             color: Color(0xFF1D1D1F),
                           ),
                         ),
@@ -81,7 +81,7 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
                     ),
                     Text(
                       'Find table tennis athletes',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                      style: TextStyle(color: Colors.grey, fontSize: 11.5),
                     ),
                   ],
                 ),
@@ -91,19 +91,19 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6),
           child: GlassContainer(
-            borderRadius: 20,
+            borderRadius: 14,
             opacity: 0.1,
             child: TextField(
               controller: _controller,
               decoration: const InputDecoration(
                 hintText: 'Search players...',
-                hintStyle: TextStyle(fontSize: 14, color: Colors.grey),
+                hintStyle: TextStyle(fontSize: 13.5, color: Colors.grey),
                 prefixIcon:
-                    Icon(Icons.search, color: Color(0xFF0F9D58), size: 20),
+                    Icon(Icons.search, color: Color(0xFF0F9D58), size: 19),
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 12),
+                contentPadding: EdgeInsets.symmetric(vertical: 10),
               ),
               onChanged: provider.onSearchChanged,
             ),
