@@ -6,6 +6,7 @@ import {
   UnifiedAthlete,
   HistoryPoint,
   CollegeBasketballData,
+  KalshiPrices,
 } from '@/types';
 import { API_BASE_URL } from './api';
 
@@ -689,6 +690,19 @@ export class AdminAuthError extends Error {
 }
 
 export type OddsSport = 'college-basketball' | 'nba' | 'nfl' | 'tennis';
+
+/** Live Kalshi prices for the games on a sport's odds board (read through the backend: Kalshi blocks browsers). */
+export async function getKalshiPrices(sport: OddsSport): Promise<KalshiPrices | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/odds/${sport}/kalshi`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as KalshiPrices;
+    return data && typeof data.leagues === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** NBA / NFL / tennis odds (same shape as college). Backend only: no bundled snapshot. */
 export async function getProOdds(sport: Exclude<OddsSport, 'college-basketball'>): Promise<CollegeBasketballData | null> {

@@ -222,6 +222,28 @@ export interface CbbLeague {
   teams: CbbTeam[];
 }
 
+/** One side of a Kalshi game-winner market. Prices are dollars per $1 contract, i.e. probabilities. */
+export interface KalshiSide {
+  name: string | null;
+  bid: number | null;
+  ask: number | null;
+  last: number | null;
+  prob: number | null;
+}
+
+export interface KalshiGame {
+  event: string;
+  url: string;
+  home: KalshiSide;
+  away: KalshiSide;
+}
+
+/** GET /odds/{sport}/kalshi: Kalshi prices keyed by league, then odds-board game id. */
+export interface KalshiPrices {
+  fetched_at: string | null;
+  leagues: Record<string, Record<string, KalshiGame>>;
+}
+
 export interface CollegeBasketballData {
   generated_at: string;
   odds_pulled_at?: string;

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Clock, Info, Loader2, Lock, Search, AlertTriangle, RefreshCw } from 'lucide-react';
-import { AdminAuthError, getCollegeBasketball, getProOdds, refreshOdds, type OddsSport } from '@/lib/localDataService';
+import { AdminAuthError, getCollegeBasketball, getKalshiPrices, getProOdds, refreshOdds, type OddsSport } from '@/lib/localDataService';
 import { useSports, type GenderType } from '@/context/SportsContext';
 import {
   findRecordOddsMismatch,
@@ -28,7 +28,7 @@ import {
   type CbbLiveScore,
   type EspnCbbGame,
 } from '@/lib/cbbLiveScores';
-import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketballData } from '@/types';
+import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketballData, KalshiGame, KalshiPrices } from '@/types';
 
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
 // so games that tipped off long ago are almost certainly over.
@@ -103,6 +103,11 @@ function scoreTone(live: CbbLiveScore, side: 'home' | 'away'): ScoreTone {
 
 /** True on the tennis page: cards show players (rank, points, country) instead of teams. */
 const PlayersContext = createContext(false);
+/** Kalshi markets for the shown league, keyed by game id. */
+const KalshiContext = createContext<Record<string, KalshiGame> | undefined>(undefined);
+const KALSHI_POLL_MS = 60_000;
+/** Kalshi vs sportsbooks gap (win probability) worth highlighting. */
+const KALSHI_GAP = 0.05;
 
 function TeamRow({
   side,
@@ -480,6 +485,7 @@ function GameCard({
       </div>
 
       <PreMatchOdds game={game} locked={linesMuted} />
+      <KalshiMarket game={game} started={linesMuted} />
 
       {mismatch && (
         <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
@@ -538,6 +544,63 @@ function GameCard({
         </div>
       )}
     </article>
+  );
+}
+
+const probPct = (p: number | null | undefined) => (p == null ? '–' : `${Math.round(p * 100)}%`);
+
+/** Live Kalshi prices next to the pre-match lines; before tip-off, also how far they sit from the sportsbooks. */
+function KalshiMarket({ game, started }: { game: CbbGame; started: boolean }) {
+  const market = useContext(KalshiContext)?.[game.id];
+  if (!market || (market.home.prob === null && market.away.prob === null)) return null;
+  const books = started ? null : game.fair_win_prob;
+
+  return (
+    <section
+      aria-label="Kalshi market"
+      title="Kalshi prediction-market price: what a $1-if-they-win contract costs. Updates every minute."
+      className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50/40 overflow-hidden"
+    >
+      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-emerald-100">
+        <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+          Kalshi · Live price
+        </span>
+        <a
+          href={market.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[10px] sm:text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline whitespace-nowrap"
+        >
+          View on Kalshi ↗
+        </a>
+      </div>
+      <div className="grid grid-cols-2 divide-x divide-emerald-100">
+        {(['away', 'home'] as const).map((side) => {
+          const k = market[side];
+          const book = books?.[side];
+          const gap = k.prob !== null && book != null ? k.prob - book : null;
+          const flagged = gap !== null && Math.abs(gap) >= KALSHI_GAP;
+          return (
+            <div key={side} className="px-2.5 sm:px-4 py-2 min-w-0">
+              <div className="text-xs font-bold text-slate-600 truncate">{teamName(game, side)}</div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-base sm:text-lg font-extrabold tabular-nums text-slate-900">{probPct(k.prob)}</span>
+                {k.ask !== null && (
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">Yes {Math.round(k.ask * 100)}¢</span>
+                )}
+              </div>
+              {book != null && (
+                <div className={`text-[10px] tabular-nums ${flagged ? 'font-bold text-[#FA2E72]' : 'font-medium text-slate-400'}`}>
+                  Sportsbooks {probPct(book)}
+                  {gap !== null && Math.round(Math.abs(gap) * 100) > 0 && ` · ${gap > 0 ? '+' : '−'}${Math.round(Math.abs(gap) * 100)} ${Math.round(Math.abs(gap) * 100) === 1 ? 'pt' : 'pts'}`}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -1478,6 +1541,7 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
   const [now, setNow] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [kalshi, setKalshi] = useState<KalshiPrices | null>(null);
 
   const handleFetchOdds = async () => {
     const key = readAdminKey() || window.prompt('Admin password (each fetch uses Odds API credits):')?.trim();
@@ -1512,6 +1576,23 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
       cancelled = true;
     };
   }, [sport]);
+
+  // Kalshi prices are free and live, so poll them while the page is visible.
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      getKalshiPrices(sport).then((k) => !cancelled && k && setKalshi(k));
+    };
+    load();
+    const timer = window.setInterval(load, KALSHI_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [sport]);
+
+  const leagueKey = isCollege ? (gender === 'Women' ? 'women' : 'men') : players ? (gender === 'Women' ? 'wta' : 'atp') : sport;
 
   const league =
     sport === 'college-basketball'
@@ -1626,7 +1707,9 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
 
           {tab === 'games' ? (
             <PlayersContext.Provider value={players}>
-              <GamesView league={league} now={now} />
+              <KalshiContext.Provider value={kalshi?.leagues[leagueKey]}>
+                <GamesView league={league} now={now} />
+              </KalshiContext.Provider>
             </PlayersContext.Provider>
           ) : tab === 'teams' ? (
             players ? (

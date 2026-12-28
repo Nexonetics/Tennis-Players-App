@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.services import college_basketball_service as service
+from app.services import kalshi_service
 
 router = APIRouter()
 
@@ -22,6 +23,15 @@ def get_odds(sport: str, db: Session = Depends(get_db)):
     if payload is None:
         raise HTTPException(status_code=404, detail=f"No {sport.upper()} data yet")
     return payload
+
+
+@router.get("/{sport}/kalshi")
+def get_kalshi(sport: str, db: Session = Depends(get_db)):
+    """Kalshi win prices for the games on a sport's odds board (college-basketball, nba, nfl, tennis)."""
+    if sport != service.COLLEGE:
+        _check_sport(sport)
+    payload = service.get_latest(db, sport)
+    return kalshi_service.prices_for(payload) if payload else {"fetched_at": None, "leagues": {}}
 
 
 @router.post("/{sport}/refresh")
