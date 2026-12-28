@@ -28,7 +28,8 @@ import {
   type CbbLiveScore,
   type EspnCbbGame,
 } from '@/lib/cbbLiveScores';
-import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketballData, KalshiGame, KalshiPrices } from '@/types';
+import type { CbbGame, CbbGameSide, CbbLeague, CbbPrice, CbbTeam, CollegeBasketballData, KalshiPrices } from '@/types';
+import { KALSHI_POLL_MS, KalshiContext, KalshiMarket, KalshiScorecard, kalshiDisagrees } from '@/components/odds/KalshiPanel';
 
 // Odds API only lists games that haven't finished, but this page reads a snapshot,
 // so games that tipped off long ago are almost certainly over.
@@ -103,11 +104,6 @@ function scoreTone(live: CbbLiveScore, side: 'home' | 'away'): ScoreTone {
 
 /** True on the tennis page: cards show players (rank, points, country) instead of teams. */
 const PlayersContext = createContext(false);
-/** Kalshi markets for the shown league, keyed by game id. */
-const KalshiContext = createContext<Record<string, KalshiGame> | undefined>(undefined);
-const KALSHI_POLL_MS = 60_000;
-/** Kalshi vs sportsbooks gap (win probability) worth highlighting. */
-const KALSHI_GAP = 0.05;
 
 function TeamRow({
   side,
@@ -485,7 +481,7 @@ function GameCard({
       </div>
 
       <PreMatchOdds game={game} locked={linesMuted} />
-      <KalshiMarket game={game} started={linesMuted} />
+      <KalshiMarket game={game} prediction={prediction} live={live} started={linesMuted} />
 
       {mismatch && (
         <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
@@ -544,63 +540,6 @@ function GameCard({
         </div>
       )}
     </article>
-  );
-}
-
-const probPct = (p: number | null | undefined) => (p == null ? '–' : `${Math.round(p * 100)}%`);
-
-/** Live Kalshi prices next to the pre-match lines; before tip-off, also how far they sit from the sportsbooks. */
-function KalshiMarket({ game, started }: { game: CbbGame; started: boolean }) {
-  const market = useContext(KalshiContext)?.[game.id];
-  if (!market || (market.home.prob === null && market.away.prob === null)) return null;
-  const books = started ? null : game.fair_win_prob;
-
-  return (
-    <section
-      aria-label="Kalshi market"
-      title="Kalshi prediction-market price: what a $1-if-they-win contract costs. Updates every minute."
-      className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50/40 overflow-hidden"
-    >
-      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-4 py-2 border-b border-emerald-100">
-        <span className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-          Kalshi · Live price
-        </span>
-        <a
-          href={market.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[10px] sm:text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline whitespace-nowrap"
-        >
-          View on Kalshi ↗
-        </a>
-      </div>
-      <div className="grid grid-cols-2 divide-x divide-emerald-100">
-        {(['away', 'home'] as const).map((side) => {
-          const k = market[side];
-          const book = books?.[side];
-          const gap = k.prob !== null && book != null ? k.prob - book : null;
-          const flagged = gap !== null && Math.abs(gap) >= KALSHI_GAP;
-          return (
-            <div key={side} className="px-2.5 sm:px-4 py-2 min-w-0">
-              <div className="text-xs font-bold text-slate-600 truncate">{teamName(game, side)}</div>
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-base sm:text-lg font-extrabold tabular-nums text-slate-900">{probPct(k.prob)}</span>
-                {k.ask !== null && (
-                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">Yes {Math.round(k.ask * 100)}¢</span>
-                )}
-              </div>
-              {book != null && (
-                <div className={`text-[10px] tabular-nums ${flagged ? 'font-bold text-[#FA2E72]' : 'font-medium text-slate-400'}`}>
-                  Sportsbooks {probPct(book)}
-                  {gap !== null && Math.round(Math.abs(gap) * 100) > 0 && ` · ${gap > 0 ? '+' : '−'}${Math.round(Math.abs(gap) * 100)} ${Math.round(Math.abs(gap) * 100) === 1 ? 'pt' : 'pts'}`}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 
@@ -681,7 +620,7 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
   );
 }
 
-type GameFilter = 'all' | 'leans' | 'upsets';
+type GameFilter = 'all' | 'leans' | 'upsets' | 'kalshi';
 type GameSort = 'time' | 'confidence' | 'edge';
 type GamesTab = 'upcoming' | 'live' | 'finished' | 'upsets' | 'mismatch';
 
@@ -794,6 +733,7 @@ function UpcomingGames({
   onShowTab: (tab: GamesTab) => void;
 }) {
   const isLiveTab = mode === 'live';
+  const kalshiGames = useContext(KalshiContext)?.games;
   // Leans are pre-game only, so the Live tab always shows every game.
   const filter = isLiveTab ? 'all' : filterSetting;
 
@@ -881,16 +821,20 @@ function UpcomingGames({
     );
   }
 
+  const disagrees = (a: AnalysedGame) => kalshiDisagrees(a.game, kalshiGames?.[a.game.id], a.started);
   const counts: Record<GameFilter, number> = {
     all: upcoming.length,
     leans: upcoming.filter((a) => a.leans.length > 0).length,
     upsets: upcoming.filter((a) => a.prediction?.recordsDisagree).length,
+    kalshi: upcoming.filter(disagrees).length,
   };
   const strongestLean = (a: AnalysedGame) => Math.max(-1, ...a.leans.map((l) => l.strength));
   const isLive = (a: AnalysedGame) => (liveScores.get(a.game.id)?.state === 'live' ? 1 : 0);
   const isLiveUpset = (a: AnalysedGame) => (findUpset(a.prediction, liveScores.get(a.game.id))?.kind === 'live' ? 1 : 0);
   const visible = upcoming
-    .filter((a) => (filter === 'leans' ? a.leans.length > 0 : filter === 'upsets' ? a.prediction?.recordsDisagree : true))
+    .filter((a) =>
+      filter === 'leans' ? a.leans.length > 0 : filter === 'upsets' ? a.prediction?.recordsDisagree : filter === 'kalshi' ? disagrees(a) : true
+    )
     .sort(
       (a, b) =>
         // Live upsets first, then other games in progress, whatever the sort.
@@ -903,7 +847,13 @@ function UpcomingGames({
             : a.game.commence_time.localeCompare(b.game.commence_time))
     );
 
-  const filterLabels: Record<GameFilter, string> = { all: 'All games', leans: 'With a lean', upsets: 'Upset watch' };
+  const filterLabels: Partial<Record<GameFilter, string>> = {
+    all: 'All games',
+    leans: 'With a lean',
+    upsets: 'Upset watch',
+    // Only when Kalshi lists games for this league.
+    ...(kalshiGames && Object.keys(kalshiGames).length > 0 ? { kalshi: 'Kalshi disagrees' } : {}),
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -1079,6 +1029,8 @@ function FinishedGames({ league, now, teamsById }: { league: CbbLeague; now: num
           />
         </label>
       </div>
+
+      <KalshiScorecard games={sections.flatMap((s) => s.board)} />
 
       {sections.map(({ day, status, board, others }) => {
         const shownBoard = board.filter(({ game }) =>
@@ -1707,7 +1659,7 @@ export function OddsBoard({ sport }: { sport: OddsSport }) {
 
           {tab === 'games' ? (
             <PlayersContext.Provider value={players}>
-              <KalshiContext.Provider value={kalshi?.leagues[leagueKey]}>
+              <KalshiContext.Provider value={{ sport, games: kalshi?.leagues[leagueKey] }}>
                 <GamesView league={league} now={now} />
               </KalshiContext.Provider>
             </PlayersContext.Provider>

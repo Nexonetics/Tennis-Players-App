@@ -34,6 +34,18 @@ def get_kalshi(sport: str, db: Session = Depends(get_db)):
     return kalshi_service.prices_for(payload) if payload else {"fetched_at": None, "leagues": {}}
 
 
+@router.get("/{sport}/kalshi/{game_id}")
+def get_kalshi_game(sport: str, game_id: str, db: Session = Depends(get_db)):
+    """Kalshi price history (pre-game hourly, in-game by the minute) and player props for one game."""
+    if sport != service.COLLEGE:
+        _check_sport(sport)
+    payload = service.get_latest(db, sport)
+    detail = kalshi_service.game_detail(payload, game_id) if payload else None
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Kalshi doesn't list this game")
+    return detail
+
+
 @router.post("/{sport}/refresh")
 def refresh_odds(
     sport: str,

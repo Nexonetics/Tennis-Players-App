@@ -1,36 +1,64 @@
-"""Kalshi prediction-market prices for the games on the odds board.
+"""Kalshi prediction-market data for the games on the odds board.
 
 Kalshi's market data is public (no key, no credits), but its API refuses browser
-requests, so the site reads it through GET /odds/{sport}/kalshi. Each game has one
-market per side; a "yes" contract pays $1 if that side wins, so its price is the
-market's win probability.
+requests, so the site reads it through the backend:
+
+- GET /odds/{sport}/kalshi: per game, the win price of each side, Kalshi's spread and
+  total ladders, each team's title-futures price, and for started / finished games the
+  price at tip-off and the result.
+- GET /odds/{sport}/kalshi/{game_id}: price history (pre-game hourly, in-game by the
+  minute) and player props, loaded when a card's Kalshi section is opened.
+
+A "yes" contract pays $1 if it comes true, so its price is the market's probability.
 """
 import logging
 import re
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
-API_URL = "https://api.elections.kalshi.com/trade-api/v2/markets"
+API_URL = "https://api.elections.kalshi.com/trade-api/v2"
 MARKET_URL = "https://kalshi.com/markets/{series}"
 
-# Game-winner series, keyed by the league's Odds API sport key.
-SERIES = {
-    "basketball_ncaab": "KXNCAAMBGAME",
-    "basketball_wncaab": "KXNCAAWBGAME",
-    "basketball_nba": "KXNBAGAME",
-    "americanfootball_nfl": "KXNFLGAME",
-    "tennis_atp": "KXATPMATCH",
-    "tennis_wta": "KXWTAMATCH",
+# Kalshi series per league, keyed by the league's Odds API sport key.
+LEAGUES = {
+    "basketball_ncaab": {
+        "game": "KXNCAAMBGAME", "spread": "KXNCAAMBSPREAD", "total": "KXNCAAMBTOTAL",
+        "futures": ("KXMARMAD", "National title"),
+    },
+    "basketball_wncaab": {
+        "game": "KXNCAAWBGAME", "spread": "KXNCAAWBSPREAD", "total": "KXNCAAWBTOTAL",
+        "futures": ("KXWMARMAD", "National title"),
+    },
+    "basketball_nba": {
+        "game": "KXNBAGAME", "spread": "KXNBASPREAD", "total": "KXNBATOTAL",
+        "props": {"Points": "KXNBAPTS", "Rebounds": "KXNBAREB", "Assists": "KXNBAAST", "Threes": "KXNBA3PT"},
+        "futures": ("KXNBA", "NBA title"),
+    },
+    "americanfootball_nfl": {
+        "game": "KXNFLGAME", "spread": "KXNFLSPREAD", "total": "KXNFLTOTAL",
+        "props": {
+            "Anytime TD": "KXNFLANYTD", "Passing yds": "KXNFLPASSYDS", "Rushing yds": "KXNFLRSHYDS",
+            "Receiving yds": "KXNFLRECYDS", "Receptions": "KXNFLREC",
+        },
+        "futures": ("KXSB", "Super Bowl"),
+    },
+    "tennis_atp": {"game": "KXATPMATCH"},
+    "tennis_wta": {"game": "KXWTAMATCH"},
 }
 
-CACHE_SECONDS = 60
+PRICE_TTL = 60  # winner, spread and total prices
+SLOW_TTL = 300  # props, futures and finished games
+SETTLED_DAYS = 5  # how far back finished games are looked up
 MAX_PAGES = 10
-_cache: dict[str, tuple[float, list[dict]]] = {}
+PREGAME_HOURS = 7 * 24  # price history shown before tip-off
+
+_cache: dict[tuple, tuple[float, object]] = {}
 
 _MONTHS = {m: i for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(), 1)}
 _EVENT_DATE = re.compile(r"-(\d{2})([A-Z]{3})(\d{2})")
@@ -38,46 +66,83 @@ _EVENT_DATE = re.compile(r"-(\d{2})([A-Z]{3})(\d{2})")
 _SYNONYMS = {"miss": "mississippi", "ul": "louisiana", "state": "st", "saint": "st"}
 
 
-def _fetch_series(series: str) -> list[dict]:
-    """Open markets in a series, cached for CACHE_SECONDS; the last good copy if Kalshi fails."""
-    hit = _cache.get(series)
-    if hit and time.time() - hit[0] < CACHE_SECONDS:
+# --- Kalshi API -------------------------------------------------------------------------------------------------
+
+
+def _get(client: httpx.Client, path: str, params: dict) -> dict:
+    for attempt in range(3):
+        try:
+            resp = client.get(API_URL + path, params=params)
+            if resp.status_code != 429 and resp.status_code < 500:
+                break
+        except httpx.TransportError:
+            if attempt == 2:
+                raise
+        time.sleep(1 + attempt)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _cached(key: tuple, ttl: float, load):
+    """load() cached for ttl seconds; the last good copy if a reload fails."""
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
         return hit[1]
     try:
-        markets = _download_series(series)
+        value = load()
     except (httpx.HTTPError, ValueError):
         if hit:
-            logger.warning("Kalshi %s fetch failed; serving prices from %.0fs ago", series, time.time() - hit[0])
+            logger.warning("Kalshi %s failed; serving data from %.0fs ago", key, time.time() - hit[0])
             return hit[1]
         raise
-    _cache[series] = (time.time(), markets)
-    return markets
+    _cache[key] = (time.time(), value)
+    return value
 
 
-def _download_series(series: str) -> list[dict]:
-    markets: list[dict] = []
-    cursor = ""
-    with httpx.Client(timeout=10) as client:
-        for _ in range(MAX_PAGES):
-            params = {"series_ticker": series, "status": "open", "limit": 1000}
-            if cursor:
-                params["cursor"] = cursor
-            for attempt in range(3):
-                try:
-                    resp = client.get(API_URL, params=params)
-                    if resp.status_code != 429 and resp.status_code < 500:
-                        break
-                except httpx.TransportError:
-                    if attempt == 2:
-                        raise
-                time.sleep(1 + attempt)
-            resp.raise_for_status()
-            data = resp.json()
-            markets.extend(data.get("markets") or [])
-            cursor = data.get("cursor") or ""
-            if not cursor:
-                break
-    return markets
+def _markets(series: str, status: str = "open", ttl: float = PRICE_TTL) -> list[dict]:
+    """Markets in a series: open ones, or (status="settled") those settled in the last SETTLED_DAYS."""
+
+    def load() -> list[dict]:
+        params: dict = {"series_ticker": series, "status": status, "limit": 1000}
+        if status == "settled":
+            params["min_close_ts"] = int(time.time()) - SETTLED_DAYS * 86400
+        markets: list[dict] = []
+        with httpx.Client(timeout=10) as client:
+            for _ in range(MAX_PAGES):
+                data = _get(client, "/markets", params)
+                markets.extend(data.get("markets") or [])
+                params["cursor"] = data.get("cursor") or ""
+                if not params["cursor"]:
+                    break
+        return markets
+
+    return _cached(("markets", series, status), ttl, load)
+
+
+def _candles(series: str, ticker: str, start: int, end: int, period: int) -> list[list]:
+    """[[unix time, yes probability]] for one market. Ranges that ended an hour ago never change."""
+
+    def load() -> list[list]:
+        with httpx.Client(timeout=10) as client:
+            data = _get(
+                client,
+                f"/series/{series}/markets/{ticker}/candlesticks",
+                {"start_ts": start, "end_ts": end, "period_interval": period},
+            )
+        points = []
+        for c in data.get("candlesticks") or []:
+            bid = _price((c.get("yes_bid") or {}).get("close_dollars"))
+            ask = _price((c.get("yes_ask") or {}).get("close_dollars"))
+            prob = (bid + ask) / 2 if bid and ask else _price((c.get("price") or {}).get("close_dollars"))
+            if prob is not None:
+                points.append([c.get("end_period_ts"), round(prob, 4)])
+        return points
+
+    settled = end < time.time() - 3600
+    return _cached(("candles", ticker, start, end, period), 10**9 if settled else PRICE_TTL, load)
+
+
+# --- Matching ---------------------------------------------------------------------------------------------------
 
 
 def _tokens(name: str) -> list[str]:
@@ -107,14 +172,19 @@ def _price(value) -> float | None:
     return price if 0 < price < 1 else None
 
 
+def _prob(market: dict) -> float | None:
+    bid, ask = _price(market.get("yes_bid_dollars")), _price(market.get("yes_ask_dollars"))
+    return round((bid + ask) / 2, 4) if bid and ask else _price(market.get("last_price_dollars"))
+
+
 def _side(market: dict) -> dict:
-    bid, ask, last = (_price(market.get(k)) for k in ("yes_bid_dollars", "yes_ask_dollars", "last_price_dollars"))
     return {
         "name": market.get("yes_sub_title"),
-        "bid": bid,
-        "ask": ask,
-        "last": last,
-        "prob": round((bid + ask) / 2, 4) if bid and ask else last,
+        "ticker": market.get("ticker"),
+        "bid": _price(market.get("yes_bid_dollars")),
+        "ask": _price(market.get("yes_ask_dollars")),
+        "last": _price(market.get("last_price_dollars")),
+        "prob": _prob(market) if market.get("status") == "active" else None,
     }
 
 
@@ -123,6 +193,13 @@ def _event_date(event_ticker: str) -> date | None:
     if not m or m.group(2) not in _MONTHS:
         return None
     return date(2000 + int(m.group(1)), _MONTHS[m.group(2)], int(m.group(3)))
+
+
+def _start(game: dict) -> datetime | None:
+    try:
+        return datetime.fromisoformat(game["commence_time"].replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (KeyError, ValueError):
+        return None
 
 
 def match_games(games: list[dict], markets: list[dict], series: str) -> dict[str, dict]:
@@ -135,9 +212,8 @@ def match_games(games: list[dict], markets: list[dict], series: str) -> dict[str
     result: dict[str, dict] = {}
     used: set[str] = set()
     for game in games:
-        try:
-            start = datetime.fromisoformat(game["commence_time"].replace("Z", "+00:00")).astimezone(timezone.utc)
-        except (KeyError, ValueError):
+        start = _start(game)
+        if start is None:
             continue
         # Kalshi dates games by their US local day: the UTC day or the one before.
         days = {start.date(), start.date() - timedelta(days=1)}
@@ -157,25 +233,182 @@ def match_games(games: list[dict], markets: list[dict], series: str) -> dict[str
             continue  # two events fit equally well: skip rather than guess
         _, ticker, h, w = scored[0]
         used.add(ticker)
+        winner = "home" if h.get("result") == "yes" else "away" if w.get("result") == "yes" else None
         result[game["id"]] = {
             "event": ticker,
+            "code": ticker.split("-", 1)[1],
             "url": MARKET_URL.format(series=series.lower()),
+            "status": "final" if winner else "open",
+            "winner": winner,
             "home": _side(h),
             "away": _side(w),
+            "open_time": min(filter(None, (h.get("open_time"), w.get("open_time"))), default=None),
         }
     return result
 
 
+# --- Per-game extras --------------------------------------------------------------------------------------------
+
+
+def _by_event(markets: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for m in markets:
+        out.setdefault(m.get("event_ticker", ""), []).append(m)
+    return out
+
+
+def _spread_ladder(markets: list[dict], game: dict) -> list[list]:
+    """[[side, line, probability that side wins by more than line]] from "<Team> wins by over N points" markets."""
+    ladder = []
+    for m in markets:
+        team = (m.get("yes_sub_title") or m.get("title") or "").split(" wins by", 1)[0]
+        scores = {side: _name_score(team, game[side].get("name", "")) for side in ("home", "away")}
+        side = max(scores, key=scores.get)
+        prob, line = _prob(m), m.get("floor_strike")
+        if scores[side] and scores["home"] != scores["away"] and prob is not None and line is not None:
+            ladder.append([side, float(line), prob])
+    return sorted(ladder, key=lambda r: (r[0], r[1]))
+
+
+def _total_ladder(markets: list[dict]) -> list[list]:
+    """[[line, probability of more than line points]]."""
+    ladder = [[float(m["floor_strike"]), p] for m in markets if m.get("floor_strike") is not None and (p := _prob(m)) is not None]
+    return sorted(ladder)
+
+
+def _futures(markets: list[dict], game: dict, label: str) -> dict | None:
+    """Each team's title price, when Kalshi names the team unambiguously."""
+    out: dict = {"label": label}
+    for side in ("home", "away"):
+        full = game[side].get("name", "")
+        scored = sorted(((_name_score(m.get("yes_sub_title", ""), full), m) for m in markets), key=lambda s: s[0], reverse=True)
+        if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+            out[side] = _prob(scored[0][1])
+    return out if out.get("home") is not None or out.get("away") is not None else None
+
+
+def _pregame(series: str, market: dict, start: datetime) -> float | None:
+    """The home side's price in the last hour before tip-off."""
+    if not market.get("ticker"):
+        return None
+    t = int(start.timestamp())
+    points = _candles(series, market["ticker"], t - 6 * 3600, t, 60)
+    return points[-1][1] if points else None
+
+
+def _safe(load, default):
+    try:
+        return load()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Kalshi fetch failed: %s", exc)
+        return default
+
+
+def _league_prices(league: dict, cfg: dict) -> dict[str, dict]:
+    games = league.get("games") or []
+    series = cfg["game"]
+    futures_series, futures_label = cfg.get("futures") or (None, None)
+    # Warm the cache in parallel; the reads below then hit it.
+    wanted = [(series, "open", PRICE_TTL), (series, "settled", SLOW_TTL)]
+    wanted += [(cfg[k], "open", PRICE_TTL) for k in ("spread", "total") if cfg.get(k)]
+    wanted += [(s, "open", SLOW_TTL) for s in (cfg.get("props") or {}).values()]
+    wanted += [(futures_series, "open", SLOW_TTL)] if futures_series else []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda w: _safe(lambda: _markets(*w), []), wanted))
+
+    markets = _markets(series) + _safe(lambda: _markets(series, "settled", SLOW_TTL), [])
+    matched = match_games(games, markets, series)
+    if not matched:
+        return {}
+
+    spreads = _by_event(_safe(lambda: _markets(cfg["spread"]), [])) if cfg.get("spread") else {}
+    totals = _by_event(_safe(lambda: _markets(cfg["total"]), [])) if cfg.get("total") else {}
+    props = {name: _by_event(_safe(lambda s=s: _markets(s, ttl=SLOW_TTL), [])) for name, s in (cfg.get("props") or {}).items()}
+    futures = _safe(lambda: _markets(futures_series, ttl=SLOW_TTL), []) if futures_series else []
+
+    now = datetime.now(timezone.utc)
+    by_id = {g["id"]: g for g in games}
+    started = []
+    for game_id, k in matched.items():
+        game, code = by_id[game_id], k["code"]
+        if cfg.get("spread"):
+            k["spread"] = _spread_ladder(spreads.get(f"{cfg['spread']}-{code}", []), game)
+        if cfg.get("total"):
+            k["total"] = _total_ladder(totals.get(f"{cfg['total']}-{code}", []))
+        k["props"] = sum(len(props[name].get(f"{s}-{code}", [])) for name, s in (cfg.get("props") or {}).items())
+        k["futures"] = _futures(futures, game, futures_label) if futures else None
+        start = _start(game)
+        if start and start <= now:
+            started.append((game_id, start))
+
+    # Price at tip-off for started / finished games (one candlestick call each, cached for good).
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        pre = list(pool.map(lambda gs: _safe(lambda: _pregame(series, matched[gs[0]]["home"], gs[1]), None), started))
+    for (game_id, _), home in zip(started, pre):
+        matched[game_id]["pregame"] = {"home": home, "away": round(1 - home, 4)} if home is not None else None
+    return matched
+
+
 def prices_for(payload: dict) -> dict:
-    """Kalshi prices for every league in an odds payload, keyed by league then game id."""
+    """Kalshi data for every league in an odds payload, keyed by league then game id."""
     leagues: dict[str, dict] = {}
     for key, league in (payload.get("leagues") or {}).items():
-        series = SERIES.get(league.get("odds_sport_key", ""))
-        games = league.get("games") or []
-        if not series or not games:
+        cfg = LEAGUES.get(league.get("odds_sport_key", ""))
+        if not cfg or not league.get("games"):
             continue
         try:
-            leagues[key] = match_games(games, _fetch_series(series), series)
+            leagues[key] = _league_prices(league, cfg)
         except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("Kalshi %s fetch failed: %s", series, exc)
+            logger.warning("Kalshi %s fetch failed: %s", cfg["game"], exc)
     return {"fetched_at": datetime.now(timezone.utc).isoformat(), "leagues": leagues}
+
+
+def _parse_prop(market: dict) -> tuple[str, str] | None:
+    """("Rudy Gobert", "20+") from "Rudy Gobert: 20+ points"."""
+    title = market.get("yes_sub_title") or market.get("title") or ""
+    if ":" not in title:
+        return (title.strip(), "Yes") if title else None
+    player, rest = title.split(":", 1)
+    return player.strip(), rest.strip().split(" ")[0] or "Yes"
+
+
+def game_detail(payload: dict, game_id: str) -> dict | None:
+    """Price history and player props for one game, or None when Kalshi doesn't list it."""
+    for league in (payload.get("leagues") or {}).values():
+        cfg = LEAGUES.get(league.get("odds_sport_key", ""))
+        game = next((g for g in league.get("games") or [] if g.get("id") == game_id), None)
+        if not cfg or not game:
+            continue
+        k = _league_prices(league, cfg).get(game_id)
+        start = _start(game)
+        if not k or not start or not k["home"].get("ticker"):
+            return None
+        series, ticker = cfg["game"], k["home"]["ticker"]
+        # Minute-rounded so repeat opens within a minute share the cached history.
+        now, tip = int(time.time()) // 60 * 60, int(start.timestamp())
+        opened = int(datetime.fromisoformat(k["open_time"].replace("Z", "+00:00")).timestamp()) if k.get("open_time") else tip - PREGAME_HOURS * 3600
+        pre_from = max(opened, tip - PREGAME_HOURS * 3600)
+        history = _safe(lambda: _candles(series, ticker, pre_from, min(now, tip), 60), []) if pre_from < min(now, tip) else []
+        # In-game, by the minute.
+        live_to = min(now, tip + 5 * 3600)
+        live = _safe(lambda: _candles(series, ticker, tip, live_to, 1), []) if now > tip else []
+
+        props = []
+        for name, s in (cfg.get("props") or {}).items():
+            players: dict[str, list] = {}
+            for m in _safe(lambda s=s: _markets(s, ttl=SLOW_TTL), []):
+                if m.get("event_ticker") != f"{s}-{k['code']}" or (parsed := _parse_prop(m)) is None:
+                    continue
+                prob = _prob(m)
+                if prob is not None:
+                    players.setdefault(parsed[0], []).append([parsed[1], m.get("floor_strike"), prob])
+            if players:
+                props.append({
+                    "category": name,
+                    "players": [
+                        {"name": p, "lines": sorted(lines, key=lambda l: l[1] if l[1] is not None else 0)}
+                        for p, lines in sorted(players.items())
+                    ],
+                })
+        return {"tipoff": tip, "history": history, "live": live, "props": props}
+    return None

@@ -225,17 +225,39 @@ export interface CbbLeague {
 /** One side of a Kalshi game-winner market. Prices are dollars per $1 contract, i.e. probabilities. */
 export interface KalshiSide {
   name: string | null;
+  ticker?: string | null;
   bid: number | null;
   ask: number | null;
   last: number | null;
+  /** Live price; null once the market has closed. */
   prob: number | null;
 }
 
 export interface KalshiGame {
   event: string;
+  code: string;
   url: string;
+  status: 'open' | 'final';
+  winner: 'home' | 'away' | null;
   home: KalshiSide;
   away: KalshiSide;
+  /** Price in the hour before tip-off (started and finished games). */
+  pregame?: { home: number; away: number } | null;
+  /** [side, line, probability that side wins by more than line]. */
+  spread?: ['home' | 'away', number, number][];
+  /** [line, probability of more than line total points]. */
+  total?: [number, number][];
+  /** Number of player-prop markets (details from the per-game endpoint). */
+  props: number;
+  futures?: { label: string; home?: number | null; away?: number | null } | null;
+}
+
+/** GET /odds/{sport}/kalshi/{game_id}: home win probability over time, and player props. */
+export interface KalshiGameDetail {
+  tipoff: number;
+  history: [number, number][];
+  live: [number, number][];
+  props: { category: string; players: { name: string; lines: [string, number | null, number][] }[] }[];
 }
 
 /** GET /odds/{sport}/kalshi: Kalshi prices keyed by league, then odds-board game id. */

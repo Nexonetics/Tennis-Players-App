@@ -6,6 +6,7 @@ import {
   UnifiedAthlete,
   HistoryPoint,
   CollegeBasketballData,
+  KalshiGameDetail,
   KalshiPrices,
 } from '@/types';
 import { API_BASE_URL } from './api';
@@ -695,10 +696,22 @@ export type OddsSport = 'college-basketball' | 'nba' | 'nfl' | 'tennis';
 export async function getKalshiPrices(sport: OddsSport): Promise<KalshiPrices | null> {
   if (typeof window === 'undefined') return null;
   try {
-    const res = await fetch(`${API_BASE_URL}/odds/${sport}/kalshi`, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(`${API_BASE_URL}/odds/${sport}/kalshi`, { signal: AbortSignal.timeout(30_000) });
     if (!res.ok) return null;
     const data = (await res.json()) as KalshiPrices;
     return data && typeof data.leagues === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One game's Kalshi price history and player props; null when Kalshi doesn't list it. */
+export async function getKalshiGameDetail(sport: OddsSport, gameId: string): Promise<KalshiGameDetail | null> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/odds/${sport}/kalshi/${encodeURIComponent(gameId)}`, {
+      signal: AbortSignal.timeout(30_000),
+    });
+    return res.ok ? ((await res.json()) as KalshiGameDetail) : null;
   } catch {
     return null;
   }
