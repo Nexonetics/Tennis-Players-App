@@ -620,7 +620,7 @@ function OddsFreshness({ league, now }: { league: CbbLeague; now: number }) {
 
 type GameFilter = 'all' | 'leans' | 'upsets';
 type GameSort = 'time' | 'confidence' | 'edge';
-type GamesTab = 'upcoming' | 'finished' | 'upsets' | 'mismatch';
+type GamesTab = 'upcoming' | 'live' | 'finished' | 'upsets' | 'mismatch';
 
 /** Finished tab: Eastern days loaded at first, and how far back "Show results from…" can go. */
 const FINISHED_INITIAL_DAYS = 2;
@@ -642,9 +642,12 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
   const [filter, setFilter] = useState<GameFilter>('all');
   const [sort, setSort] = useState<GameSort>('time');
   const teamsById = useMemo(() => new Map(league.teams.map((t) => [t.id, t])), [league]);
+  const liveScores = useCbbLiveScores(league.games, scoreboardSlug(league.odds_sport_key));
+  const liveCount = league.games.filter((g) => liveScores.get(g.id)?.state === 'live').length;
 
   const tabs: [GamesTab, string][] = [
-    ['upcoming', 'Upcoming & live'],
+    ['upcoming', 'Upcoming'],
+    ['live', 'Live'],
     ['finished', 'Finished'],
     ['upsets', 'Upsets'],
     ['mismatch', 'Mismatch'],
@@ -669,20 +672,28 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
             }`}
           >
             {label}
+            {value === 'live' && liveCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-brand-pink px-1.5 py-0.5 text-[10px] leading-none text-white tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                {liveCount}
+              </span>
+            )}
           </button>
         ))}
       </div>
 
-      {gamesTab === 'upcoming' ? (
+      {gamesTab === 'upcoming' || gamesTab === 'live' ? (
         <UpcomingGames
+          mode={gamesTab}
           league={league}
           now={now}
           teamsById={teamsById}
+          liveScores={liveScores}
           filter={filter}
           onFilterChange={setFilter}
           sort={sort}
           onSortChange={setSort}
-          onShowFinished={() => setGamesTab('finished')}
+          onShowTab={setGamesTab}
         />
       ) : gamesTab === 'finished' ? (
         <FinishedGames league={league} now={now} teamsById={teamsById} />
@@ -695,26 +706,33 @@ function GamesView({ league, now }: { league: CbbLeague; now: number }) {
   );
 }
 
+/** Upcoming tab (not started yet) or Live tab (in progress), from the same odds pull. */
 function UpcomingGames({
+  mode,
   league,
   now,
   teamsById,
-  filter,
+  liveScores,
+  filter: filterSetting,
   onFilterChange: setFilter,
   sort,
   onSortChange: setSort,
-  onShowFinished,
+  onShowTab,
 }: {
+  mode: 'upcoming' | 'live';
   league: CbbLeague;
   now: number;
   teamsById: Map<string, CbbTeam>;
+  liveScores: Map<string, CbbLiveScore>;
   filter: GameFilter;
   onFilterChange: (filter: GameFilter) => void;
   sort: GameSort;
   onSortChange: (sort: GameSort) => void;
-  onShowFinished: () => void;
+  onShowTab: (tab: GamesTab) => void;
 }) {
-  const liveScores = useCbbLiveScores(league.games, scoreboardSlug(league.odds_sport_key));
+  const isLiveTab = mode === 'live';
+  // Leans are pre-game only, so the Live tab always shows every game.
+  const filter = isLiveTab ? 'all' : filterSetting;
 
   const analysed = useMemo<AnalysedGame[]>(() => {
     const cutoff = now - HIDE_GAMES_STARTED_HOURS_AGO * 3600 * 1000;
@@ -733,17 +751,20 @@ function UpcomingGames({
   const noLines = useMemo(() => {
     const open = scoreboard.flatMap((d) => d.games).filter((g) => g.state === 'pre' || g.state === 'live');
     const onBoard = new Set(league.games.map((g) => findEspnGame(g, open)?.id));
-    return open.filter((g) => !onBoard.has(g.id)).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-  }, [scoreboard, league]);
+    return open
+      .filter((g) => !onBoard.has(g.id) && g.state === (isLiveTab ? 'live' : 'pre'))
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  }, [scoreboard, league, isLiveTab]);
   const noLinesSection = (
     <NoLinesGames games={noLines} teamsById={teamsById} note={noLinesNote(league.odds_sport_key)} />
   );
 
-  const showFinishedButton = (
-    <button type="button" onClick={onShowFinished} className={`mt-3 ${LINK_BUTTON_CLASS}`}>
-      See finished games →
+  const showTabButton = (tab: GamesTab, label: string) => (
+    <button type="button" onClick={() => onShowTab(tab)} className={`mt-3 ${LINK_BUTTON_CLASS}`}>
+      {label} →
     </button>
   );
+  const showFinishedButton = showTabButton('finished', 'See finished games');
 
   if (league.odds_status === 'inactive') {
     return (
@@ -762,19 +783,35 @@ function UpcomingGames({
     );
   }
 
-  // Games ESPN has marked final move to the Finished tab.
-  const upcoming = analysed.filter((a) => liveScores.get(a.game.id)?.state !== 'final');
-  const finishedCount = analysed.length - upcoming.length;
+  // Games ESPN has marked final move to the Finished tab; started ones (or ESPN says live) to the Live tab.
+  const notFinal = analysed.filter((a) => liveScores.get(a.game.id)?.state !== 'final');
+  const finishedCount = analysed.length - notFinal.length;
+  const inPlay = (a: AnalysedGame) => {
+    const state = liveScores.get(a.game.id)?.state;
+    return state === 'live' || (a.started && state === undefined);
+  };
+  const upcoming = notFinal.filter((a) => inPlay(a) === isLiveTab);
+  const otherCount = notFinal.length - upcoming.length;
 
   if (upcoming.length === 0) {
     return (
       <div className="flex flex-col gap-5">
         <div className={EMPTY_CARD_CLASS}>
           <p className="text-slate-700 font-semibold">
-            {finishedCount > 0 ? 'Every game in the latest odds pull has finished.' : 'No upcoming games in the latest odds pull.'}
+            {isLiveTab
+              ? `No ${league.title} games are live right now.`
+              : finishedCount > 0 && otherCount === 0
+                ? 'Every game in the latest odds pull has finished.'
+                : 'No upcoming games in the latest odds pull.'}
           </p>
-          <p className="text-slate-500 text-sm mt-1">Odds last pulled {timeAgo(league.odds_updated_at, now)}.</p>
-          {showFinishedButton}
+          <p className="text-slate-500 text-sm mt-1">
+            {isLiveTab
+              ? 'Games move here once they start, with live scores from ESPN.'
+              : `Odds last pulled ${timeAgo(league.odds_updated_at, now)}.`}
+          </p>
+          {otherCount > 0
+            ? showTabButton(isLiveTab ? 'upcoming' : 'live', isLiveTab ? 'See upcoming games' : 'See live games')
+            : showFinishedButton}
         </div>
         {noLinesSection}
       </div>
@@ -809,13 +846,15 @@ function UpcomingGames({
     <div className="flex flex-col gap-4">
       <OddsFreshness league={league} now={now} />
 
-      <TopLeans
-        entries={upcoming.flatMap((a) => a.leans.map((lean) => ({ game: a.game, lean })))}
-        upcomingCount={upcoming.filter((a) => !a.started).length}
-      />
+      {!isLiveTab && (
+        <TopLeans
+          entries={upcoming.flatMap((a) => a.leans.map((lean) => ({ game: a.game, lean })))}
+          upcomingCount={upcoming.filter((a) => !a.started).length}
+        />
+      )}
 
       {/* Filters + sort */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className={`${isLiveTab ? 'hidden' : 'flex'} flex-col sm:flex-row sm:items-center justify-between gap-2.5`}>
         <div className="flex gap-2 overflow-x-auto scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0" role="group" aria-label="Filter games">
           {(Object.keys(filterLabels) as GameFilter[]).map((f) => (
             <button
@@ -848,7 +887,7 @@ function UpcomingGames({
       </div>
 
       {finishedCount > 0 && (
-        <button type="button" onClick={onShowFinished} className={`self-start -mt-1 ${LINK_BUTTON_CLASS}`}>
+        <button type="button" onClick={() => onShowTab('finished')} className={`self-start -mt-1 ${LINK_BUTTON_CLASS}`}>
           {finishedCount} finished {finishedCount === 1 ? 'game' : 'games'} moved to the Finished tab →
         </button>
       )}

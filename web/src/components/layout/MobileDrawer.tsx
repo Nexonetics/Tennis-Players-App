@@ -1,9 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign, CircleDot, Shield, Medal } from 'lucide-react';
+import { X, Trophy, Search, ArrowLeftRight, Home, BadgeDollarSign, CircleDot, Shield, Medal, GraduationCap, ChevronDown } from 'lucide-react';
 import { SportsSearchLogo } from '../ui/SportsSearchLogo';
 import { sportCategories } from '@/data/dummyData';
 import { getAssetUrl } from '@/lib/getAssetUrl';
@@ -20,6 +20,7 @@ interface MobileDrawerProps {
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) => {
   const activePath = useActiveRoutePath();
   const { getNavHref } = useSports();
+  const [oddsOpen, setOddsOpen] = useState(true);
 
   // Lock background scrolling and close on Escape while open
   useOverlay(isOpen, onClose);
@@ -31,11 +32,33 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
     { id: 'rankings', label: 'World Rankings', href: '/rankings', icon: Trophy },
     { id: 'search', label: 'Search Athletes', href: '/search', icon: Search },
     { id: 'compare', label: 'Compare Players', href: '/compare', icon: ArrowLeftRight },
-    { id: 'college-basketball', label: 'College Basketball Odds', href: '/college-basketball', icon: BadgeDollarSign },
-    { id: 'nba', label: 'NBA Odds', href: '/nba', icon: CircleDot },
-    { id: 'nfl', label: 'NFL Odds', href: '/nfl', icon: Shield },
-    { id: 'tennis-odds', label: 'Tennis Odds', href: '/tennis-odds', icon: Medal },
   ];
+  const oddsItems = [
+    { id: 'college-basketball', label: 'College Basketball', href: '/college-basketball', icon: GraduationCap },
+    { id: 'nba', label: 'NBA', href: '/nba', icon: CircleDot },
+    { id: 'nfl', label: 'NFL', href: '/nfl', icon: Shield },
+    { id: 'tennis-odds', label: 'Tennis', href: '/tennis-odds', icon: Medal },
+  ];
+  const oddsActive = oddsItems.some((item) => isActivePath(activePath, item.href));
+
+  const renderLink = (item: (typeof navItems)[number], nested = false) => {
+    const Icon = item.icon;
+    const isActive = isActivePath(activePath, item.href);
+    return (
+      <Link
+        key={item.id}
+        href={getNavHref(item.href)}
+        onClick={onClose}
+        aria-current={isActive ? 'page' : undefined}
+        className={`flex items-center gap-3.5 rounded-2xl text-sm font-semibold transition-all cursor-pointer active:scale-[0.98] ${
+          nested ? 'px-3 py-2.5' : 'px-4 py-3'
+        } ${isActive ? 'bg-[#FDF2F4] text-[#FA2E72]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`}
+      >
+        <Icon className={`w-5 h-5 ${isActive ? 'text-[#FA2E72]' : 'text-slate-400'}`} />
+        <span>{item.label}</span>
+      </Link>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 md:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
@@ -68,32 +91,25 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ isOpen, onClose }) =
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-3">
               Navigation
             </span>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = isActivePath(activePath, item.href);
-              const targetHref = getNavHref(item.href);
-
-              return (
-                <Link
-                  key={item.id}
-                  href={targetHref}
-                  onClick={onClose}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`flex items-center gap-3.5 px-4 py-3 rounded-2xl text-sm font-semibold transition-all cursor-pointer active:scale-[0.98] ${
-                    isActive
-                      ? 'bg-[#FDF2F4] text-[#FA2E72]'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
-                >
-                  <Icon
-                    className={`w-5 h-5 ${
-                      isActive ? 'text-[#FA2E72]' : 'text-slate-400'
-                    }`}
-                  />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+            {navItems.map((item) => renderLink(item))}
+            <button
+              type="button"
+              onClick={() => setOddsOpen((open) => !open)}
+              aria-expanded={oddsOpen}
+              aria-controls="drawer-betting-odds"
+              className={`flex items-center gap-3.5 px-4 py-3 rounded-2xl text-sm font-semibold transition-all cursor-pointer hover:bg-slate-50 ${
+                oddsActive && !oddsOpen ? 'text-[#FA2E72]' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BadgeDollarSign className={`w-5 h-5 ${oddsActive ? 'text-[#FA2E72]' : 'text-slate-400'}`} />
+              <span className="flex-1 text-left">Betting Odds</span>
+              <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${oddsOpen ? '' : '-rotate-90'}`} />
+            </button>
+            {oddsOpen && (
+              <div id="drawer-betting-odds" className="flex flex-col gap-1 ml-6 pl-2 border-l border-slate-100">
+                {oddsItems.map((item) => renderLink(item, true))}
+              </div>
+            )}
           </div>
 
           {/* Quick Sports Categories */}
