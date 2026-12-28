@@ -101,6 +101,8 @@ class _CbbFinishedGamesViewState extends State<CbbFinishedGamesView> {
             query: query,
             teamsById: teamsById,
             onRetry: provider.retryFinishedGames,
+            isPlayers: provider.isTennis,
+            isCollege: provider.sport.isCollege,
           ),
         ],
         if (nextDayLabel != null) ...[
@@ -192,12 +194,16 @@ class _FinishedDayBlock extends StatelessWidget {
   final String query;
   final Map<String, CbbTeam> teamsById;
   final Future<void> Function() onRetry;
+  final bool isPlayers;
+  final bool isCollege;
 
   const _FinishedDayBlock({
     required this.section,
     required this.query,
     required this.teamsById,
     required this.onRetry,
+    this.isPlayers = false,
+    this.isCollege = true,
   });
 
   @override
@@ -355,6 +361,7 @@ class _FinishedDayBlock extends StatelessWidget {
                 prediction: section.boardGames[i].prediction,
                 started: true,
                 live: section.boardGames[i].live,
+                isPlayers: isPlayers,
               ),
             ],
             if (section.otherResults.isNotEmpty) const SizedBox(height: 16),

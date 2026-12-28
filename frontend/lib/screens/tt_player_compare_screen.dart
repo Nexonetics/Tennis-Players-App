@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../models/tt_player.dart';
 import '../services/api_service.dart';
 import '../widgets/category_toggle_bar.dart';
+import '../widgets/compare_selection_layout.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/ranking_graph.dart';
 
@@ -47,6 +48,8 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  int _defaultsGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +67,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     if (_playerA != null) {
       _showComparison = false;
     }
+    _loadDefaults();
   }
 
   @override
@@ -74,6 +78,36 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadDefaults() async {
+    final gen = ++_defaultsGen;
+    final requestedGender = _selectedGender;
+    try {
+      final res = await ApiService().searchTtPlayers(
+        '',
+        size: 3,
+        gender: requestedGender,
+      );
+      if (!mounted || gen != _defaultsGen || _selectedGender != requestedGender) {
+        return;
+      }
+      final items = res.items;
+      if (items.isEmpty) return;
+
+      final a = _playerA ?? items.first;
+      final b = _playerB ??
+          items.where((p) => p.id != a.id).cast<TableTennisPlayer?>().firstOrNull;
+      if (b == null) return;
+
+      setState(() {
+        _playerA = a;
+        _playerB = b;
+        _ctrlA.text = a.name;
+        _ctrlB.text = b.name;
+      });
+      await _compare();
+    } catch (_) {}
   }
 
   void _setGender(String nextGender) {
@@ -96,6 +130,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _comparing = false;
       _showComparison = false;
     });
+    _loadDefaults();
   }
 
   void _onSearchA(String q) {
@@ -179,6 +214,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerB != null) _compare();
   }
 
   void _selectB(TableTennisPlayer p) {
@@ -191,6 +227,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_playerA != null) _compare();
   }
 
   Future<void> _compare() async {
@@ -237,30 +274,14 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 child: Column(
                   children: [
-                    const SizedBox(height: 50),
-                    const Text(
-                      'Player Comparison',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: -0.5,
-                        color: Color(0xFF1D1D1F),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    const Text(
-                      'Compare athletes side-by-side',
-                      style: TextStyle(color: Colors.grey, fontSize: 16),
-                    ),
-                    const SizedBox(height: 20),
                     _buildSelectionArea(),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
                     if (_comparing)
                       const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 60),
+                        padding: EdgeInsets.symmetric(vertical: 48),
                         child: Center(
                           child: CircularProgressIndicator(
                             valueColor: AlwaysStoppedAnimation<Color>(_kGreen),
@@ -283,9 +304,9 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
 
   Widget _buildSelectionArea() {
     return GlassContainer(
-      borderRadius: 24,
+      borderRadius: 20,
       opacity: 0.08,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
           CategoryToggleBar(
@@ -294,62 +315,34 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
             accentColor: _kGreen,
             onChanged: _setGender,
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _playerA != null
-                    ? _buildSelectedCard(_playerA!, true)
-                    : _buildSearchBox(_ctrlA, _onSearchA, true),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.04),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black.withOpacity(0.06)),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'VS',
-                      style: TextStyle(
-                        color: Colors.grey,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _playerB != null
-                    ? _buildSelectedCard(_playerB!, false)
-                    : _buildSearchBox(_ctrlB, _onSearchB, false),
-              ),
-            ],
+          const SizedBox(height: 14),
+          CompareVersusLayout(
+            first: _playerA != null
+                ? _buildSelectedCard(_playerA!, true)
+                : _buildSearchBox(_ctrlA, _onSearchA, true),
+            second: _playerB != null
+                ? _buildSelectedCard(_playerB!, false)
+                : _buildSearchBox(_ctrlB, _onSearchB, false),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
                 gradient: (_playerA != null && _playerB != null)
                     ? const LinearGradient(
                         colors: [_kGreen, Color(0xFF34A853)],
                       )
                     : null,
                 color: (_playerA == null || _playerB == null)
-                    ? Colors.black.withOpacity(0.05)
+                    ? Colors.black.withValues(alpha: 0.05)
                     : null,
                 boxShadow: (_playerA != null && _playerB != null)
                     ? [
                         BoxShadow(
-                          color: _kGreen.withOpacity(0.3),
-                          blurRadius: 12,
+                          color: _kGreen.withValues(alpha: 0.25),
+                          blurRadius: 10,
                           offset: const Offset(0, 4),
                         )
                       ]
@@ -364,22 +357,22 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
                   foregroundColor: (_playerA != null && _playerB != null)
                       ? Colors.white
                       : Colors.grey[400],
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                      borderRadius: BorderRadius.circular(14)),
                   elevation: 0,
                 ),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.bolt_rounded, size: 20),
-                    SizedBox(width: 8),
+                    Icon(Icons.bolt_rounded, size: 18),
+                    SizedBox(width: 6),
                     Text(
                       'COMPARE ATHLETES',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        letterSpacing: 1.2,
+                        fontSize: 13,
+                        letterSpacing: 1.0,
                       ),
                     ),
                   ],
@@ -430,13 +423,13 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: accentColor.withOpacity(0.3), width: 1.5),
+        color: Colors.white.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accentColor.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: accentColor.withOpacity(0.05),
-            blurRadius: 10,
+            color: accentColor.withValues(alpha: 0.05),
+            blurRadius: 8,
             spreadRadius: 1,
           )
         ],
@@ -445,7 +438,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
         children: [
           _TtAvatar(
             player: p,
-            size: 40,
+            size: 36,
             accent: accentColor,
           ),
           const SizedBox(width: 10),
@@ -461,7 +454,7 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
                   style: const TextStyle(
                     color: Color(0xFF1D1D1F),
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 14,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -471,17 +464,14 @@ class _TtPlayerCompareScreenState extends State<TtPlayerCompareScreen>
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 10,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.close_rounded, color: Colors.grey[400], size: 18),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+          CompareClearButton(
             onPressed: () {
               setState(() {
                 if (isA) {

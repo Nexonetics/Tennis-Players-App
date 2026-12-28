@@ -11,7 +11,7 @@ class CollegeBasketballRepository {
   final CbbLiveScoresService _liveScoresService;
   final bool _ownsServices;
 
-  CollegeBasketballData? _cachedData;
+  final Map<OddsSport, CollegeBasketballData> _cachedBySport = {};
 
   CollegeBasketballRepository({
     CollegeBasketballService? service,
@@ -24,13 +24,23 @@ class CollegeBasketballRepository {
     return data?.generatedDateTime?.millisecondsSinceEpoch ?? 0;
   }
 
-  /// Fetches the bundled JSON snapshot and the live backend snapshot in
-  /// parallel, returning whichever is newer (matching `web/src/lib/localDataService.ts`).
+  /// Fetches the bundled JSON snapshot (for college basketball) and the live
+  /// backend snapshot, returning whichever is newer.
   Future<CollegeBasketballData?> getLatestData({
+    OddsSport sport = OddsSport.collegeBasketball,
     bool forceRefresh = false,
   }) async {
-    if (!forceRefresh && _cachedData != null) {
-      return _cachedData;
+    final cached = _cachedBySport[sport];
+    if (!forceRefresh && cached != null) {
+      return cached;
+    }
+
+    if (!sport.isCollege) {
+      final live = await _service.fetchOddsForSport(sport);
+      if (live != null && _snapshotMillis(live) >= _snapshotMillis(cached)) {
+        _cachedBySport[sport] = live;
+      }
+      return _cachedBySport[sport];
     }
 
     final results = await Future.wait<CollegeBasketballData?>([
@@ -43,19 +53,22 @@ class CollegeBasketballRepository {
 
     CollegeBasketballData? newest =
         _snapshotMillis(live) > _snapshotMillis(bundled) ? live : bundled;
-    if (_snapshotMillis(_cachedData) > _snapshotMillis(newest)) {
-      newest = _cachedData;
+    if (_snapshotMillis(cached) > _snapshotMillis(newest)) {
+      newest = cached;
     }
 
     if (newest != null) {
-      _cachedData = newest;
+      _cachedBySport[sport] = newest;
     }
-    return _cachedData;
+    return _cachedBySport[sport];
   }
 
-  Future<CollegeBasketballData> refreshOdds(String adminKey) async {
-    final fresh = await _service.refreshOdds(adminKey);
-    _cachedData = fresh;
+  Future<CollegeBasketballData> refreshOdds(
+    String adminKey, {
+    OddsSport sport = OddsSport.collegeBasketball,
+  }) async {
+    final fresh = await _service.refreshOdds(adminKey, sport: sport);
+    _cachedBySport[sport] = fresh;
     return fresh;
   }
 

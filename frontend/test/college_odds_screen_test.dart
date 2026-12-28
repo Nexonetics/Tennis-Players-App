@@ -21,13 +21,17 @@ class _FakeRepository extends CollegeBasketballRepository {
 
   @override
   Future<CollegeBasketballData?> getLatestData({
+    OddsSport sport = OddsSport.collegeBasketball,
     bool forceRefresh = false,
   }) async {
     return payload;
   }
 
   @override
-  Future<CollegeBasketballData> refreshOdds(String adminKey) async {
+  Future<CollegeBasketballData> refreshOdds(
+    String adminKey, {
+    OddsSport sport = OddsSport.collegeBasketball,
+  }) async {
     lastRefreshedKey = adminKey;
     return CollegeBasketballData(
       generatedAt: payload.generatedAt,
@@ -37,6 +41,10 @@ class _FakeRepository extends CollegeBasketballRepository {
       markets: payload.markets,
       men: payload.men,
       women: payload.women,
+      nba: payload.nba,
+      nfl: payload.nfl,
+      atp: payload.atp,
+      wta: payload.wta,
       oddsApiCredits: const CbbCredits(remaining: 420, used: 80),
     );
   }
@@ -492,7 +500,7 @@ void main() {
       final repo = _FakeRepository(
         payload: _buildFixtureData(),
         scoreboardHandler: (slug, day) async {
-          if (slug == 'mens-college-basketball' && day == '20261202') {
+          if (slug == 'basketball/mens-college-basketball' && day == '20261202') {
             return const [
               EspnCbbGame(
                 id: 'espn-g1',
@@ -540,7 +548,7 @@ void main() {
               ),
             ];
           }
-          if (slug == 'mens-college-basketball' && day == '20261130') {
+          if (slug == 'basketball/mens-college-basketball' && day == '20261130') {
             return const [
               EspnCbbGame(
                 id: 'espn-nov30',
@@ -796,7 +804,7 @@ void main() {
     final repo = _FakeRepository(
       payload: _buildFixtureData(),
       scoreboardHandler: (slug, day) async {
-        if (slug == 'mens-college-basketball' && day == '20261202') {
+        if (slug == 'basketball/mens-college-basketball' && day == '20261202') {
           return const [
             EspnCbbGame(
               id: 'espn-g1',
@@ -860,6 +868,166 @@ void main() {
     provider.setGamesSubTab(CbbGamesSubTab.upcoming);
     await tester.pumpAndSettle();
     expect(provider.sort, CbbGameSort.confidence);
+
+    provider.setScreenActive(false);
+  });
+
+  testWidgets('Supports NBA, NFL, Tennis sport switching and Upsets/Mismatch tabs',
+      (tester) async {
+    final base = _buildFixtureData();
+    final multiSportPayload = CollegeBasketballData(
+      generatedAt: base.generatedAt,
+      oddsPulledAt: base.oddsPulledAt,
+      sources: base.sources,
+      regions: base.regions,
+      markets: base.markets,
+      men: base.men,
+      women: base.women,
+      nba: const CbbLeague(
+        title: 'NBA',
+        season: '2026-27',
+        oddsSportKey: 'basketball_nba',
+        recordsUpdatedAt: '2026-12-02T12:00:00Z',
+        oddsUpdatedAt: '2026-12-02T12:00:00Z',
+        oddsStatus: CbbOddsStatus.ok,
+        games: [
+          CbbGame(
+            id: 'nba-1',
+            commenceTime: '2026-12-02T22:00:00Z',
+            home: CbbGameSide(
+              name: 'Boston Celtics',
+              shortName: 'Celtics',
+              teamId: 'bos',
+              record: '15-3',
+            ),
+            away: CbbGameSide(
+              name: 'Miami Heat',
+              shortName: 'Heat',
+              teamId: 'mia',
+              record: '8-10',
+            ),
+            bestMoneyline: CbbBestMoneyline(
+              home: CbbPriceQuote(price: 120, book: 'BookA'),
+              away: CbbPriceQuote(price: -140, book: 'BookA'),
+            ),
+            fairWinProb: CbbSideDoubles(home: 0.44, away: 0.56),
+            books: [],
+          ),
+        ],
+        unmatchedTeams: [],
+        teams: [
+          CbbTeam(
+            id: 'bos',
+            name: 'Boston Celtics',
+            shortName: 'Celtics',
+            location: 'Boston',
+            mascot: 'Celtics',
+            abbreviation: 'BOS',
+            conference: 'East',
+            wins: 15,
+            losses: 3,
+            record: '15-3',
+          ),
+        ],
+      ),
+      atp: const CbbLeague(
+        title: 'ATP Singles',
+        season: '2026',
+        oddsSportKey: 'tennis_atp',
+        recordsUpdatedAt: '2026-12-02T12:00:00Z',
+        oddsUpdatedAt: '2026-12-02T12:00:00Z',
+        oddsStatus: CbbOddsStatus.ok,
+        games: [
+          CbbGame(
+            id: 'atp-1',
+            commenceTime: '2026-12-02T22:00:00Z',
+            home: CbbGameSide(
+              name: 'Carlos Alcaraz',
+              shortName: 'Alcaraz',
+              teamId: '1',
+              rank: 2,
+              points: 8000,
+              conference: 'ESP',
+            ),
+            away: CbbGameSide(
+              name: 'Jannik Sinner',
+              shortName: 'Sinner',
+              teamId: '2',
+              rank: 1,
+              points: 9500,
+              conference: 'ITA',
+            ),
+            bestMoneyline: CbbBestMoneyline(
+              home: CbbPriceQuote(price: 110, book: 'BookA'),
+              away: CbbPriceQuote(price: -130, book: 'BookA'),
+            ),
+            fairWinProb: CbbSideDoubles(home: 0.46, away: 0.54),
+            books: [],
+          ),
+        ],
+        unmatchedTeams: [],
+        teams: [
+          CbbTeam(
+            id: '2',
+            name: 'Jannik Sinner',
+            shortName: 'Sinner',
+            location: '',
+            mascot: '',
+            abbreviation: 'ITA',
+            conference: 'ITA',
+            wins: 0,
+            losses: 0,
+            rank: 1,
+            points: 9500,
+          ),
+        ],
+      ),
+    );
+
+    final repo = _FakeRepository(payload: multiSportPayload);
+    final provider = CollegeBasketballProvider(
+      repository: repo,
+      nowProvider: () => DateTime.utc(2026, 12, 2, 18, 0),
+    );
+
+    await tester.pumpWidget(_wrapWithApp(provider));
+    await tester.pumpAndSettle();
+
+    // Switch to NBA
+    await tester.tap(find.text('NBA'));
+    await tester.pumpAndSettle();
+    expect(provider.sport, OddsSport.nba);
+    expect(find.text('Celtics'), findsWidgets);
+    // Gender toggle hidden for NBA
+    expect(find.text('Men'), findsNothing);
+
+    // Check Mismatch sub-tab on NBA (Celtics 15-3 is +120 underdog vs Heat 8-10)
+    await tester.tap(find.text('Mismatch'));
+    await tester.pumpAndSettle();
+    expect(provider.gamesSubTab, CbbGamesSubTab.mismatch);
+    expect(find.text('MISMATCH'), findsWidgets);
+
+    // Check Upsets sub-tab
+    await tester.tap(find.text('Upsets'));
+    await tester.pumpAndSettle();
+    expect(provider.gamesSubTab, CbbGamesSubTab.upsets);
+    expect(
+      find.text('No upsets right now. Every favorite is leading or won.'),
+      findsOneWidget,
+    );
+
+    // Switch to Tennis
+    await tester.tap(find.text('Tennis'));
+    await tester.pumpAndSettle();
+    expect(provider.sport, OddsSport.tennis);
+    expect(find.text('ATP'), findsOneWidget);
+    expect(find.text('WTA'), findsOneWidget);
+    expect(find.text('Rankings'), findsOneWidget);
+
+    await tester.tap(find.text('Rankings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Jannik Sinner'), findsOneWidget);
+    expect(find.text('9500'), findsOneWidget);
 
     provider.setScreenActive(false);
   });

@@ -6,6 +6,29 @@ enum CbbSide { home, away }
 
 enum CbbGender { men, women }
 
+enum OddsSport {
+  collegeBasketball(
+    'college-basketball',
+    'College',
+    'College Basketball Odds',
+    'college basketball',
+  ),
+  nba('nba', 'NBA', 'NBA Odds', 'NBA'),
+  nfl('nfl', 'NFL', 'NFL Odds', 'NFL'),
+  tennis('tennis', 'Tennis', 'Tennis Odds', 'tennis');
+
+  final String slug;
+  final String shortLabel;
+  final String title;
+  final String dataLabel;
+
+  const OddsSport(this.slug, this.shortLabel, this.title, this.dataLabel);
+
+  bool get isCollege => this == OddsSport.collegeBasketball;
+  bool get isTennis => this == OddsSport.tennis;
+  bool get hasGenderToggle => isCollege || isTennis;
+}
+
 enum CbbOddsStatus {
   ok,
   inactive,
@@ -98,6 +121,8 @@ class CbbTeam {
   final double? ppg;
   final double? oppPpg;
   final double? pointDiff;
+  final int? rank;
+  final double? points;
 
   const CbbTeam({
     required this.id,
@@ -120,6 +145,8 @@ class CbbTeam {
     this.ppg,
     this.oppPpg,
     this.pointDiff,
+    this.rank,
+    this.points,
   });
 
   factory CbbTeam.fromJson(Map<String, dynamic> json) {
@@ -144,6 +171,8 @@ class CbbTeam {
       ppg: _asDouble(json['ppg']),
       oppPpg: _asDouble(json['opp_ppg']),
       pointDiff: _asDouble(json['point_diff']),
+      rank: _asInt(json['rank']),
+      points: _asDouble(json['points']),
     );
   }
 }
@@ -160,6 +189,8 @@ class CbbGameSide {
   final String? streak;
   final double? ppg;
   final double? oppPpg;
+  final int? rank;
+  final double? points;
 
   const CbbGameSide({
     required this.name,
@@ -173,6 +204,8 @@ class CbbGameSide {
     this.streak,
     this.ppg,
     this.oppPpg,
+    this.rank,
+    this.points,
   });
 
   String get displayName =>
@@ -191,6 +224,8 @@ class CbbGameSide {
       streak: _asString(json['streak']),
       ppg: _asDouble(json['ppg']),
       oppPpg: _asDouble(json['opp_ppg']),
+      rank: _asInt(json['rank']),
+      points: _asDouble(json['points']),
     );
   }
 }
@@ -439,6 +474,10 @@ class CollegeBasketballData {
   final List<String> markets;
   final CbbLeague? men;
   final CbbLeague? women;
+  final CbbLeague? nba;
+  final CbbLeague? nfl;
+  final CbbLeague? atp;
+  final CbbLeague? wta;
   final CbbCredits? oddsApiCredits;
 
   const CollegeBasketballData({
@@ -449,11 +488,28 @@ class CollegeBasketballData {
     required this.markets,
     this.men,
     this.women,
+    this.nba,
+    this.nfl,
+    this.atp,
+    this.wta,
     this.oddsApiCredits,
   });
 
   CbbLeague? leagueFor(CbbGender gender) =>
       gender == CbbGender.women ? women : men;
+
+  CbbLeague? leagueForSport(OddsSport sport, CbbGender gender) {
+    switch (sport) {
+      case OddsSport.collegeBasketball:
+        return gender == CbbGender.women ? women : men;
+      case OddsSport.tennis:
+        return gender == CbbGender.women ? wta : atp;
+      case OddsSport.nba:
+        return nba;
+      case OddsSport.nfl:
+        return nfl;
+    }
+  }
 
   DateTime? get generatedDateTime => DateTime.tryParse(generatedAt)?.toUtc();
 
@@ -465,6 +521,10 @@ class CollegeBasketballData {
     final leagues = _asMap(json['leagues']) ?? const {};
     final menMap = _asMap(leagues['men']);
     final womenMap = _asMap(leagues['women']);
+    final nbaMap = _asMap(leagues['nba']);
+    final nflMap = _asMap(leagues['nfl']);
+    final atpMap = _asMap(leagues['atp']);
+    final wtaMap = _asMap(leagues['wta']);
     final creditsMap = _asMap(json['odds_api_credits']);
 
     return CollegeBasketballData(
@@ -475,6 +535,10 @@ class CollegeBasketballData {
       markets: _asList(json['markets']).map((e) => e.toString()).toList(),
       men: menMap != null ? CbbLeague.fromJson(menMap) : null,
       women: womenMap != null ? CbbLeague.fromJson(womenMap) : null,
+      nba: nbaMap != null ? CbbLeague.fromJson(nbaMap) : null,
+      nfl: nflMap != null ? CbbLeague.fromJson(nflMap) : null,
+      atp: atpMap != null ? CbbLeague.fromJson(atpMap) : null,
+      wta: wtaMap != null ? CbbLeague.fromJson(wtaMap) : null,
       oddsApiCredits:
           creditsMap != null ? CbbCredits.fromJson(creditsMap) : null,
     );

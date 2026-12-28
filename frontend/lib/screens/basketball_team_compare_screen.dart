@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/basketball_national_team.dart';
 import '../services/api_service.dart';
 import '../widgets/category_toggle_bar.dart';
+import '../widgets/compare_selection_layout.dart';
 import '../widgets/glass_widgets.dart';
 import '../widgets/ranking_graph.dart';
 
@@ -43,6 +44,8 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  int _defaultsGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +59,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _fadeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
+    _loadDefaults();
   }
 
   @override
@@ -66,6 +70,41 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     _debounceA?.cancel();
     _debounceB?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadDefaults() async {
+    final gen = ++_defaultsGen;
+    final requestedCategory = _selectedCategory;
+    try {
+      final res = await ApiService().searchBasketballTeams(
+        '',
+        size: 3,
+        category: requestedCategory,
+      );
+      if (!mounted ||
+          gen != _defaultsGen ||
+          _selectedCategory != requestedCategory) {
+        return;
+      }
+      final items = res.items;
+      if (items.isEmpty) return;
+
+      final a = _teamA ?? items.first;
+      final b = _teamB ??
+          items
+              .where((t) => t.id != a.id)
+              .cast<BasketballNationalTeam?>()
+              .firstOrNull;
+      if (b == null) return;
+
+      setState(() {
+        _teamA = a;
+        _teamB = b;
+        _ctrlA.text = a.name;
+        _ctrlB.text = b.name;
+      });
+      _compare();
+    } catch (_) {}
   }
 
   void _setCategory(String nextCategory) {
@@ -87,6 +126,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _searchingB = false;
       _showComparison = false;
     });
+    _loadDefaults();
   }
 
   void _onSearchA(String q) {
@@ -173,6 +213,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_teamB != null) _compare();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
       if (mounted &&
@@ -195,6 +236,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
       _showComparison = false;
     });
     FocusScope.of(context).unfocus();
+    if (_teamA != null) _compare();
     try {
       final detail = await ApiService().getBasketballTeamDetail(c.id);
       if (mounted &&
@@ -235,27 +277,11 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 child: Column(
                   children: [
-                    const SizedBox(height: 30),
-                    const Text(
-                      'National Team Comparison',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: -0.5,
-                        color: Color(0xFF1D1D1F),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    const Text(
-                      'Analyze basketball giants side-by-side',
-                      style: TextStyle(color: Colors.grey, fontSize: 16),
-                    ),
-                    const SizedBox(height: 20),
                     _buildSelectionArea(),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
                     if (_showComparison)
                       _buildComparisonResults()
                     else
@@ -272,9 +298,9 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
 
   Widget _buildSelectionArea() {
     return GlassContainer(
-      borderRadius: 24,
+      borderRadius: 20,
       opacity: 0.08,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         children: [
           CategoryToggleBar(
@@ -283,49 +309,21 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
             accentColor: const Color(0xFFE65100),
             onChanged: _setCategory,
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _teamA != null
-                    ? _buildSelectedCard(_teamA!, true)
-                    : _buildSearchBox(_ctrlA, _onSearchA, true),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'VS',
-                      style: TextStyle(
-                        color: Colors.grey,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: _teamB != null
-                    ? _buildSelectedCard(_teamB!, false)
-                    : _buildSearchBox(_ctrlB, _onSearchB, false),
-              ),
-            ],
+          const SizedBox(height: 14),
+          CompareVersusLayout(
+            first: _teamA != null
+                ? _buildSelectedCard(_teamA!, true)
+                : _buildSearchBox(_ctrlA, _onSearchA, true),
+            second: _teamB != null
+                ? _buildSelectedCard(_teamB!, false)
+                : _buildSearchBox(_ctrlB, _onSearchB, false),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(14),
                 gradient: (_teamA != null && _teamB != null)
                     ? const LinearGradient(
                         colors: [Color(0xFFE65100), Color(0xFFFF8C00)],
@@ -337,8 +335,8 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
                 boxShadow: (_teamA != null && _teamB != null)
                     ? [
                         BoxShadow(
-                          color: const Color(0xFFE65100).withValues(alpha: 0.3),
-                          blurRadius: 12,
+                          color: const Color(0xFFE65100).withValues(alpha: 0.25),
+                          blurRadius: 10,
                           offset: const Offset(0, 4),
                         )
                       ]
@@ -353,22 +351,22 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
                   foregroundColor: (_teamA != null && _teamB != null)
                       ? Colors.white
                       : Colors.grey[400],
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                      borderRadius: BorderRadius.circular(14)),
                   elevation: 0,
                 ),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.bolt_rounded, size: 20),
-                    SizedBox(width: 8),
+                    Icon(Icons.bolt_rounded, size: 18),
+                    SizedBox(width: 6),
                     Text(
                       'COMPARE TEAMS',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        letterSpacing: 1.2,
+                        fontSize: 13,
+                        letterSpacing: 1.0,
                       ),
                     ),
                   ],
@@ -419,13 +417,13 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
+        color: Colors.white.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: accentColor.withValues(alpha: 0.3), width: 1.5),
         boxShadow: [
           BoxShadow(
             color: accentColor.withValues(alpha: 0.05),
-            blurRadius: 10,
+            blurRadius: 8,
             spreadRadius: 1,
           )
         ],
@@ -435,7 +433,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
           _Avatar(
             imageUrl: t.imageUrl,
             name: t.name,
-            size: 40,
+            size: 36,
             accent: accentColor,
           ),
           const SizedBox(width: 10),
@@ -451,7 +449,7 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
                   style: const TextStyle(
                     color: Color(0xFF1D1D1F),
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 14,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -461,17 +459,14 @@ class _BasketballTeamCompareScreenState extends State<BasketballTeamCompareScree
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.grey[600],
-                    fontSize: 10,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
           ),
-          IconButton(
-            icon: Icon(Icons.close_rounded, color: Colors.grey[400], size: 18),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+          CompareClearButton(
             onPressed: () {
               setState(() {
                 if (isA) {

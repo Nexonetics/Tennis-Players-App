@@ -19,6 +19,7 @@ class CbbGameCard extends StatefulWidget {
   final bool started;
   final CbbLiveScore? live;
   final bool highlighted;
+  final bool isPlayers;
 
   const CbbGameCard({
     super.key,
@@ -27,6 +28,7 @@ class CbbGameCard extends StatefulWidget {
     required this.started,
     this.live,
     this.highlighted = false,
+    this.isPlayers = false,
   });
 
   @override
@@ -44,6 +46,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
     final prediction = widget.prediction;
     final live = widget.live;
     final mismatch = findRecordOddsMismatch(game);
+    final upset = findUpset(prediction, live);
     final scored =
         live != null && live.state != CbbLiveState.off ? live : null;
     final isLive = live?.state == CbbLiveState.live;
@@ -109,6 +112,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                           ),
                         ),
                       ),
+                    if (upset != null) _UpsetBadge(game: game, upset: upset),
                   ],
                 ),
               ),
@@ -160,10 +164,10 @@ class _CbbGameCardState extends State<CbbGameCard> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'TEAM',
-                          style: TextStyle(
+                          widget.isPlayers ? 'PLAYER' : 'TEAM',
+                          style: const TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 0.6,
@@ -220,6 +224,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                     spread: game.consensusSpread?.away,
                     moneyline: game.bestMoneyline.away,
                     mismatch: mismatch != null,
+                    isPlayers: widget.isPlayers,
                     live: scored,
                     muted: linesMuted,
                     compact: compact,
@@ -234,6 +239,7 @@ class _CbbGameCardState extends State<CbbGameCard> {
                     spread: game.consensusSpread?.home,
                     moneyline: game.bestMoneyline.home,
                     mismatch: mismatch != null,
+                    isPlayers: widget.isPlayers,
                     live: scored,
                     muted: linesMuted,
                     compact: compact,
@@ -346,9 +352,47 @@ class _CbbGameCardState extends State<CbbGameCard> {
     final dog = cbbTeamName(game, m.side);
     final favSide = otherSide(m.side);
     final fav = cbbTeamName(game, favSide);
+    if (m.kind == CbbMismatchKind.rank &&
+        m.homeRank != null &&
+        m.awayRank != null) {
+      return 'Mismatch: $dog is ranked higher (#${m.rankFor(m.side)}) but is the underdog (${formatOdds(m.priceFor(m.side))}); $fav is ranked lower (#${m.rankFor(favSide)}) but is the favourite (${formatOdds(m.priceFor(favSide))}).';
+    }
     final dogPct = '${(m.winPctFor(m.side) * 100).round()}%';
     final favPct = '${(m.winPctFor(favSide) * 100).round()}%';
     return 'Mismatch: $dog has the better record ($dogPct) but is the underdog (${formatOdds(m.priceFor(m.side))}); $fav has the worse record ($favPct) but is the favourite (${formatOdds(m.priceFor(favSide))}).';
+  }
+}
+
+class _UpsetBadge extends StatelessWidget {
+  final CbbGame game;
+  final CbbUpset upset;
+
+  const _UpsetBadge({required this.game, required this.upset});
+
+  @override
+  Widget build(BuildContext context) {
+    final dog = cbbTeamName(game, upset.underdog);
+    final label = upset.kind == CbbUpsetKind.finalState
+        ? 'UPSET · $dog BEAT THE FAVORITE'
+        : 'UPSET ALERT · $dog LEADS';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: CbbColors.amber100,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 0.4,
+          color: CbbColors.amber700,
+        ),
+      ),
+    );
   }
 }
 
@@ -358,6 +402,7 @@ class _TeamRow extends StatelessWidget {
   final double? spread;
   final CbbPriceQuote? moneyline;
   final bool mismatch;
+  final bool isPlayers;
   final CbbLiveScore? live;
   final bool muted;
   final bool compact;
@@ -371,6 +416,7 @@ class _TeamRow extends StatelessWidget {
     required this.spread,
     required this.moneyline,
     required this.mismatch,
+    this.isPlayers = false,
     required this.live,
     this.muted = false,
     required this.compact,
@@ -383,8 +429,11 @@ class _TeamRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = side.displayName;
     final score = live?.scoreFor(venue);
-    final showCompactRecordOnSecondLine = compact && live != null;
+    final showCompactTagOnSecondLine = compact && live != null;
     final showMismatchInMetadata = compact && mismatch;
+    final tag = isPlayers
+        ? (side.rank != null ? '#${side.rank}' : null)
+        : side.record;
 
     return Container(
       padding: EdgeInsets.symmetric(
@@ -422,11 +471,10 @@ class _TeamRow extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (side.record != null &&
-                              !showCompactRecordOnSecondLine) ...[
+                          if (tag != null && !showCompactTagOnSecondLine) ...[
                             const SizedBox(width: 5),
                             Text(
-                              '(${side.record})',
+                              '($tag)',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -441,14 +489,63 @@ class _TeamRow extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      if (side.teamId != null)
+                      if (isPlayers)
+                        side.teamId != null
+                            ? Wrap(
+                                spacing: 6,
+                                runSpacing: 3,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (showMismatchInMetadata)
+                                    const _MismatchBadge(),
+                                  if (showCompactTagOnSecondLine && tag != null)
+                                    Text(
+                                      tag,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: CbbColors.slate600,
+                                      ),
+                                    ),
+                                  if (side.points != null)
+                                    Text(
+                                      '${side.points!.round()} pts',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                        color: CbbColors.slate500,
+                                      ),
+                                    ),
+                                  if (side.conference != null &&
+                                      side.conference!.isNotEmpty)
+                                    Text(
+                                      '• ${side.conference}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w500,
+                                        color: CbbColors.slate500,
+                                      ),
+                                    ),
+                                ],
+                              )
+                            : const Text(
+                                'Unranked (outside the top 150)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: CbbColors.slate500,
+                                ),
+                              )
+                      else if (side.teamId != null)
                         Wrap(
                           spacing: 6,
                           runSpacing: 3,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             if (showMismatchInMetadata) const _MismatchBadge(),
-                            if (showCompactRecordOnSecondLine &&
+                            if (showCompactTagOnSecondLine &&
                                 side.record != null)
                               Text(
                                 side.record!,

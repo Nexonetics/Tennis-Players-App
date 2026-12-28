@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/domain/cbb_model.dart';
 import 'package:frontend/models/college_basketball.dart';
+import 'package:frontend/services/cbb_live_scores_service.dart';
 
 CbbGame _sampleGame({
   String id = 'g1',
@@ -254,6 +255,95 @@ void main() {
         books: const [],
       );
       expect(predictGame(game), isNull);
+    });
+  });
+
+  group('Multi-sport settings, tennis rankings, and upsets', () {
+    test('CbbModelSettings.forSportKey returns sport-specific presets', () {
+      expect(CbbModelSettings.forSportKey('basketball_nba'), CbbModelSettings.nba);
+      expect(
+        CbbModelSettings.forSportKey('americanfootball_nfl'),
+        CbbModelSettings.nfl,
+      );
+      expect(CbbModelSettings.forSportKey('tennis_atp'), CbbModelSettings.tennis);
+      expect(CbbModelSettings.forSportKey('tennis_wta'), CbbModelSettings.tennis);
+      expect(
+        CbbModelSettings.forSportKey('basketball_ncaab'),
+        CbbModelSettings.college,
+      );
+    });
+
+    test('findRecordOddsMismatch detects rank-based mismatch for tennis', () {
+      const tennisMismatch = CbbGame(
+        id: 't1',
+        commenceTime: '2026-12-02T23:00:00Z',
+        home: CbbGameSide(name: 'Player A', teamId: '101', rank: 5, points: 5000),
+        away: CbbGameSide(name: 'Player B', teamId: '102', rank: 20, points: 2000),
+        bestMoneyline: CbbBestMoneyline(
+          home: CbbPriceQuote(price: 130, book: 'BookA'),
+          away: CbbPriceQuote(price: -155, book: 'BookA'),
+        ),
+        books: [],
+      );
+      final m = findRecordOddsMismatch(tennisMismatch);
+      expect(m, isNotNull);
+      expect(m!.kind, CbbMismatchKind.rank);
+      expect(m.side, CbbSide.home);
+      expect(m.rankFor(CbbSide.home), 5);
+    });
+
+    test('predictGame uses ranking points for tennis matches', () {
+      const tennisGame = CbbGame(
+        id: 't2',
+        commenceTime: '2026-12-02T23:00:00Z',
+        home: CbbGameSide(name: 'Alcaraz', teamId: '1', rank: 2, points: 8000),
+        away: CbbGameSide(name: 'Opponents', teamId: '2', rank: 10, points: 2000),
+        bestMoneyline: CbbBestMoneyline(
+          home: CbbPriceQuote(price: -200, book: 'BookA'),
+          away: CbbPriceQuote(price: 170, book: 'BookA'),
+        ),
+        fairWinProb: CbbSideDoubles(home: 0.65, away: 0.35),
+        books: [],
+      );
+      final pred = predictGame(tennisGame, settings: CbbModelSettings.tennis);
+      expect(pred, isNotNull);
+      expect(pred!.basis, CbbPredictionBasis.rankings);
+      expect(pred.pick, CbbSide.home);
+      expect(pred.spreadLean, isNull);
+      expect(pred.totalLean, isNull);
+    });
+
+    test('findUpset detects live and final upsets', () {
+      final game = _sampleGame(
+        homeRecord: '10-0',
+        awayRecord: '4-6',
+        fairHome: 0.72,
+      );
+      final pred = predictGame(game);
+
+      const liveUpsetScore = CbbLiveScore(
+        state: CbbLiveState.live,
+        status: '2nd - 05:00',
+        home: 50,
+        away: 55,
+        winner: null,
+      );
+      final liveUpset = findUpset(pred, liveUpsetScore);
+      expect(liveUpset, isNotNull);
+      expect(liveUpset!.kind, CbbUpsetKind.live);
+      expect(liveUpset.underdog, CbbSide.away);
+
+      const finalUpsetScore = CbbLiveScore(
+        state: CbbLiveState.finalState,
+        status: 'Final',
+        home: 68,
+        away: 72,
+        winner: CbbSide.away,
+      );
+      final finalUpset = findUpset(pred, finalUpsetScore);
+      expect(finalUpset, isNotNull);
+      expect(finalUpset!.kind, CbbUpsetKind.finalState);
+      expect(finalUpset.underdog, CbbSide.away);
     });
   });
 }

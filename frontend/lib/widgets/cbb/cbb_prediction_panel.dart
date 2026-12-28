@@ -200,7 +200,7 @@ class CbbPredictionPanel extends StatelessWidget {
                   _FlagBadge(
                     icon: Icons.warning_amber_rounded,
                     label:
-                        'Upset watch: records favor ${cbbTeamName(game, recordsPick)}',
+                        'Upset watch: ${p.basis == CbbPredictionBasis.rankings ? 'rankings' : 'records'} favor ${cbbTeamName(game, recordsPick)}',
                     bg: CbbColors.amber50,
                     border: CbbColors.amber100,
                     fg: CbbColors.amber800,

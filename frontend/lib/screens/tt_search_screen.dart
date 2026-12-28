@@ -20,6 +20,13 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final provider = Provider.of<TtPlayerProvider>(context, listen: false);
+      if (provider.players.isEmpty && !provider.isSearching) {
+        provider.searchPlayers(_controller.text.trim());
+      }
+    });
   }
 
   @override
@@ -31,10 +38,9 @@ class _TtSearchScreenState extends State<TtSearchScreen> {
 
   void _onScroll() {
     if (_scrollController.position.pixels >=
-            _scrollController.position.maxScrollExtent - 200 &&
-        _controller.text.isNotEmpty) {
+        _scrollController.position.maxScrollExtent - 200) {
       Provider.of<TtPlayerProvider>(context, listen: false)
-          .searchPlayers(_controller.text, loadMore: true);
+          .searchPlayers(_controller.text.trim(), loadMore: true);
     }
   }
 

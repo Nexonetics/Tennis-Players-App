@@ -21,8 +21,18 @@ CbbGame _game({
 void main() {
   group('scoreboardSlug & espnDay', () {
     test('maps sport keys to ESPN slugs', () {
-      expect(scoreboardSlug('basketball_ncaab'), 'mens-college-basketball');
-      expect(scoreboardSlug('basketball_wncaab'), 'womens-college-basketball');
+      expect(
+        scoreboardSlug('basketball_ncaab'),
+        'basketball/mens-college-basketball',
+      );
+      expect(
+        scoreboardSlug('basketball_wncaab'),
+        'basketball/womens-college-basketball',
+      );
+      expect(scoreboardSlug('basketball_nba'), 'basketball/nba');
+      expect(scoreboardSlug('americanfootball_nfl'), 'football/nfl');
+      expect(scoreboardSlug('tennis_atp'), 'tennis/atp');
+      expect(scoreboardSlug('tennis_wta'), 'tennis/wta');
     });
 
     test('converts UTC timestamps to Eastern calendar day across EST/EDT', () {
@@ -228,6 +238,88 @@ void main() {
       expect(formatEspnDay('20261206'), 'Sun, Dec 6');
       expect(formatEspnDay('20261201'), 'Tue, Dec 1');
       expect(formatEspnDay('invalid'), 'invalid');
+    });
+
+    test('upcomingEspnDays generates today and next Eastern days', () {
+      final days = upcomingEspnDays(3, DateTime.utc(2026, 12, 2, 3, 0));
+      expect(days, ['20261201', '20261202', '20261203']);
+    });
+  });
+
+  group('Tennis scoreboard parsing & name fallback', () {
+    test('parseTennisScoreboardEvents parses singles sets won', () {
+      final data = {
+        'events': [
+          {
+            'groupings': [
+              {
+                'grouping': {'displayName': "Men's Singles"},
+                'competitions': [
+                  {
+                    'id': 't-comp-1',
+                    'date': '2026-12-02T18:00:00Z',
+                    'status': {
+                      'type': {
+                        'state': 'post',
+                        'completed': true,
+                        'shortDetail': 'Final',
+                      },
+                    },
+                    'competitors': [
+                      {
+                        'id': 'p1',
+                        'homeAway': 'home',
+                        'winner': true,
+                        'athlete': {
+                          'displayName': 'Carlos Alcaraz',
+                          'lastName': 'Alcaraz',
+                        },
+                        'linescores': [
+                          {'value': 6},
+                          {'value': 6},
+                        ],
+                      },
+                      {
+                        'id': 'p2',
+                        'homeAway': 'away',
+                        'winner': false,
+                        'athlete': {
+                          'displayName': 'Unranked Challenger',
+                          'lastName': 'Challenger',
+                        },
+                        'linescores': [
+                          {'value': 3},
+                          {'value': 4},
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      final parsed = parseTennisScoreboardEvents(data, '20261202');
+      expect(parsed, hasLength(1));
+      expect(parsed.first.home, 2);
+      expect(parsed.first.away, 0);
+      expect(parsed.first.winner, CbbSide.home);
+
+      // Unranked player (teamId == null) matches by folded name
+      const game = CbbGame(
+        id: 'tg1',
+        commenceTime: '2026-12-02T18:00:00Z',
+        home: CbbGameSide(name: 'Carlos Alcaraz', teamId: 'p1'),
+        away: CbbGameSide(name: 'Unranked Challenger', teamId: null),
+        bestMoneyline: CbbBestMoneyline(),
+        books: [],
+      );
+      final score = findCbbScore(game, parsed);
+      expect(score, isNotNull);
+      expect(score!.home, 2);
+      expect(score.away, 0);
     });
   });
 }

@@ -59,11 +59,15 @@ class CollegeBasketballService {
         _ownsClient = false,
         _bundle = bundle ?? rootBundle;
 
-  Future<CollegeBasketballData?> fetchFromBackend() async {
+  Future<CollegeBasketballData?> fetchFromBackend() {
+    return fetchOddsForSport(OddsSport.collegeBasketball);
+  }
+
+  Future<CollegeBasketballData?> fetchOddsForSport(OddsSport sport) async {
+    final path = sport.isCollege ? '/college-basketball' : '/odds/${sport.slug}';
     try {
-      final response = await _client
-          .get(Uri.parse('$baseUrl/college-basketball'))
-          .timeout(_fetchTimeout);
+      final response =
+          await _client.get(Uri.parse('$baseUrl$path')).timeout(_fetchTimeout);
       if (response.statusCode != 200) return null;
       return await compute(_parsePayloadFromString, response.body);
     } catch (_) {
@@ -81,12 +85,18 @@ class CollegeBasketballService {
     }
   }
 
-  Future<CollegeBasketballData> refreshOdds(String adminKey) async {
+  Future<CollegeBasketballData> refreshOdds(
+    String adminKey, {
+    OddsSport sport = OddsSport.collegeBasketball,
+  }) async {
+    final path = sport.isCollege
+        ? '/college-basketball/refresh'
+        : '/odds/${sport.slug}/refresh';
     final http.Response response;
     try {
       response = await _client
           .post(
-            Uri.parse('$baseUrl/college-basketball/refresh'),
+            Uri.parse('$baseUrl$path'),
             headers: {'X-Admin-Key': adminKey},
           )
           .timeout(_refreshTimeout);

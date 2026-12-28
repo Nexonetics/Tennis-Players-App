@@ -28,7 +28,7 @@ const Duration kFinishedStalePreDuration = Duration(hours: 6);
 
 enum CbbTab { games, teams }
 
-enum CbbGamesSubTab { upcoming, finished }
+enum CbbGamesSubTab { upcoming, finished, upsets, mismatch }
 
 enum FinishedDayStatus { loading, ok, error }
 
@@ -66,6 +66,36 @@ class AnalysedCbbGame {
   double get strongestLean => leans.isEmpty
       ? -1.0
       : leans.map((l) => l.strength).reduce(math.max);
+}
+
+class UpsetGameEntry {
+  final CbbGame game;
+  final CbbGamePrediction? prediction;
+  final CbbLiveScore live;
+  final CbbUpset upset;
+
+  const UpsetGameEntry({
+    required this.game,
+    required this.prediction,
+    required this.live,
+    required this.upset,
+  });
+}
+
+class MismatchGameEntry {
+  final CbbGame game;
+  final CbbRecordOddsMismatch mismatch;
+  final CbbLiveScore? live;
+  final CbbGamePrediction? prediction;
+  final bool started;
+
+  const MismatchGameEntry({
+    required this.game,
+    required this.mismatch,
+    required this.live,
+    required this.prediction,
+    required this.started,
+  });
 }
 
 class CbbLeanEntry {
@@ -147,20 +177,30 @@ class CollegeBasketballProvider with ChangeNotifier {
         _ownsRepository = repository == null,
         _nowProvider = nowProvider ?? DateTime.now;
 
-  CollegeBasketballData? _data;
-  CollegeBasketballData? get data => _data;
+  OddsSport _sport = OddsSport.collegeBasketball;
+  OddsSport get sport => _sport;
+
+  bool get isTennis => _sport.isTennis;
+  bool get hasGenderToggle => _sport.hasGenderToggle;
+
+  final Map<OddsSport, CollegeBasketballData> _dataBySport = {};
+  final Map<OddsSport, String?> _loadErrorBySport = {};
+  final Set<OddsSport> _loadedSports = {};
+
+  CollegeBasketballData? get data => _dataBySport[_sport];
 
   bool _isLoading = false;
   bool get isLoading => _isLoading;
 
-  bool _hasAttemptedLoad = false;
-  bool get hasAttemptedLoad => _hasAttemptedLoad;
+  bool get hasAttemptedLoad => _loadedSports.contains(_sport);
 
   bool _isRefreshing = false;
   bool get isRefreshing => _isRefreshing;
 
-  String? _loadError;
-  String? get loadError => _loadError;
+  bool _isRefreshingUpsets = false;
+  bool get isRefreshingUpsets => _isRefreshingUpsets;
+
+  String? get loadError => _loadErrorBySport[_sport];
 
   CbbRefreshNotice? _refreshNotice;
   CbbRefreshNotice? get refreshNotice => _refreshNotice;
@@ -222,7 +262,7 @@ class CollegeBasketballProvider with ChangeNotifier {
   DateTime? _cachedAnalysedNow;
   List<AnalysedCbbGame> _cachedAnalysed = const [];
 
-  CbbLeague? get activeLeague => _data?.leagueFor(_gender);
+  CbbLeague? get activeLeague => data?.leagueForSport(_sport, _gender);
 
   Map<String, CbbTeam> get teamsById {
     final league = activeLeague;
@@ -245,6 +285,7 @@ class CollegeBasketballProvider with ChangeNotifier {
     }
 
     final teams = teamsById;
+    final settings = CbbModelSettings.forSportKey(league.oddsSportKey);
     final cutoff =
         _now.subtract(const Duration(hours: kHideGamesStartedHoursAgo));
 
@@ -252,10 +293,12 @@ class CollegeBasketballProvider with ChangeNotifier {
     for (final game in league.games) {
       final tipoff = game.commenceDateTime;
       if (tipoff == null || !tipoff.isAfter(cutoff)) continue;
-      final prediction = predictGame(game, teamsById: teams);
+      final prediction =
+          predictGame(game, teamsById: teams, settings: settings);
       final started = !tipoff.isAfter(_now);
-      final leans =
-          prediction != null && !started ? describeLeans(game, prediction) : const <CbbLeanItem>[];
+      final leans = prediction != null && !started
+          ? describeLeans(game, prediction)
+          : const <CbbLeanItem>[];
       result.add(
         AnalysedCbbGame(
           game: game,
@@ -302,10 +345,17 @@ class CollegeBasketballProvider with ChangeNotifier {
       }
     }).toList();
 
+    int isLiveUpset(AnalysedCbbGame a) =>
+        findUpset(a.prediction, _liveScores[a.game.id])?.kind ==
+                CbbUpsetKind.live
+            ? 1
+            : 0;
     int isLiveScore(AnalysedCbbGame a) =>
         _liveScores[a.game.id]?.state == CbbLiveState.live ? 1 : 0;
 
     list.sort((a, b) {
+      final upsetCmp = isLiveUpset(b).compareTo(isLiveUpset(a));
+      if (upsetCmp != 0) return upsetCmp;
       final liveCmp = isLiveScore(b).compareTo(isLiveScore(a));
       if (liveCmp != 0) return liveCmp;
 
@@ -324,6 +374,168 @@ class CollegeBasketballProvider with ChangeNotifier {
 
   int get upcomingGamesCount =>
       upcomingGames.where((a) => !a.started).length;
+
+  /// Upcoming/live ESPN games (next 3 Eastern days) that aren't on the odds board.
+  List<EspnCbbGame> get noLinesGames {
+    final league = activeLeague;
+    if (league == null) return const [];
+    final slug = scoreboardSlug(league.oddsSportKey);
+    final days = upcomingEspnDays(3, _now);
+    final open = <EspnCbbGame>[];
+    for (final day in days) {
+      final cached = _finishedCache['$slug:$day'];
+      if (cached == null) continue;
+      for (final g in cached.games) {
+        if (g.isPre || g.state == CbbLiveState.live) {
+          open.add(g);
+        }
+      }
+    }
+    if (open.isEmpty) return const [];
+    final onBoard = <String>{
+      for (final g in league.games)
+        if (findEspnGame(g, open)?.id case final id?) id,
+    };
+    final out = open.where((g) => !onBoard.contains(g.id)).toList();
+    out.sort((a, b) {
+      final da = DateTime.tryParse(a.startsAt)?.millisecondsSinceEpoch ?? 0;
+      final db = DateTime.tryParse(b.startsAt)?.millisecondsSinceEpoch ?? 0;
+      return da.compareTo(db);
+    });
+    return out;
+  }
+
+  List<UpsetGameEntry> get _allUpsets {
+    final league = activeLeague;
+    if (league == null) return const [];
+    final slug = scoreboardSlug(league.oddsSportKey);
+    final days = recentEspnDays(kFinishedInitialDays, _now);
+    final espnGames = <EspnCbbGame>[
+      for (final day in days)
+        ...?_finishedCache['$slug:$day']?.games,
+    ];
+    final teams = teamsById;
+    final settings = CbbModelSettings.forSportKey(league.oddsSportKey);
+    final entries = <UpsetGameEntry>[];
+    for (final game in league.games) {
+      final live = findCbbScore(game, espnGames);
+      if (live == null) continue;
+      final prediction =
+          predictGame(game, teamsById: teams, settings: settings);
+      final upset = findUpset(prediction, live);
+      if (upset != null) {
+        entries.add(
+          UpsetGameEntry(
+            game: game,
+            prediction: prediction,
+            live: live,
+            upset: upset,
+          ),
+        );
+      }
+    }
+    entries.sort((a, b) {
+      final da =
+          DateTime.tryParse(a.game.commenceTime)?.millisecondsSinceEpoch ?? 0;
+      final db =
+          DateTime.tryParse(b.game.commenceTime)?.millisecondsSinceEpoch ?? 0;
+      return db.compareTo(da);
+    });
+    return entries;
+  }
+
+  List<UpsetGameEntry> get liveUpsets =>
+      _allUpsets.where((u) => u.upset.kind == CbbUpsetKind.live).toList();
+
+  List<UpsetGameEntry> get finalUpsets =>
+      _allUpsets.where((u) => u.upset.kind == CbbUpsetKind.finalState).toList();
+
+  bool get upsetsLoading {
+    final league = activeLeague;
+    if (league == null) return false;
+    final slug = scoreboardSlug(league.oddsSportKey);
+    final days = recentEspnDays(kFinishedInitialDays, _now);
+    return days.any((day) {
+      final cached = _finishedCache['$slug:$day'];
+      return cached == null || cached.status == FinishedDayStatus.loading;
+    });
+  }
+
+  DateTime? get upsetsUpdatedAt {
+    final league = activeLeague;
+    if (league == null) return null;
+    final slug = scoreboardSlug(league.oddsSportKey);
+    final days = recentEspnDays(kFinishedInitialDays, _now);
+    DateTime? oldest;
+    for (final day in days) {
+      final t = _finishedCache['$slug:$day']?.fetchedAt;
+      if (t == null) return null;
+      if (oldest == null || t.isBefore(oldest)) oldest = t;
+    }
+    return oldest;
+  }
+
+  ({
+    List<MismatchGameEntry> live,
+    List<MismatchGameEntry> upcoming,
+    List<MismatchGameEntry> finalGames,
+    int betterRecordWins,
+  }) get mismatchGroups {
+    final league = activeLeague;
+    if (league == null) {
+      return (
+        live: const [],
+        upcoming: const [],
+        finalGames: const [],
+        betterRecordWins: 0,
+      );
+    }
+    final teams = teamsById;
+    final settings = CbbModelSettings.forSportKey(league.oddsSportKey);
+    final cutoff =
+        _now.subtract(const Duration(hours: kHideGamesStartedHoursAgo));
+    final sortedGames = [...league.games]
+      ..sort((a, b) => a.commenceTime.compareTo(b.commenceTime));
+
+    final liveList = <MismatchGameEntry>[];
+    final upcomingList = <MismatchGameEntry>[];
+    final finalList = <MismatchGameEntry>[];
+
+    for (final game in sortedGames) {
+      final mismatch = findRecordOddsMismatch(game);
+      if (mismatch == null) continue;
+      final live = _liveScores[game.id];
+      final tipoff = game.commenceDateTime;
+      final started = tipoff != null && !tipoff.isAfter(_now);
+      final entry = MismatchGameEntry(
+        game: game,
+        mismatch: mismatch,
+        live: live,
+        prediction: predictGame(game, teamsById: teams, settings: settings),
+        started: started,
+      );
+      if (live?.state == CbbLiveState.finalState) {
+        finalList.add(entry);
+      } else if (live?.state == CbbLiveState.live) {
+        liveList.add(entry);
+      } else if (tipoff != null &&
+          tipoff.isAfter(cutoff) &&
+          live?.state != CbbLiveState.off) {
+        upcomingList.add(entry);
+      }
+    }
+
+    final reversedFinal = finalList.reversed.toList();
+    final wins = reversedFinal
+        .where((e) => e.live?.winner == e.mismatch.side)
+        .length;
+    return (
+      live: liveList,
+      upcoming: upcomingList,
+      finalGames: reversedFinal,
+      betterRecordWins: wins,
+    );
+  }
 
   List<CbbLeanEntry> get topLeans {
     const kindOrder = {
@@ -407,7 +619,11 @@ class CollegeBasketballProvider with ChangeNotifier {
         allBoardGames.add(
           FinishedBoardGame(
             game: game,
-            prediction: predictGame(game, teamsById: teams),
+            prediction: predictGame(
+              game,
+              teamsById: teams,
+              settings: CbbModelSettings.forSportKey(league.oddsSportKey),
+            ),
             live: live,
             startsAt: espn.startsAt,
           ),
@@ -513,61 +729,70 @@ class CollegeBasketballProvider with ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<void> loadInitialData() async {
-    if (_isLoading || _hasAttemptedLoad) return;
+    final targetSport = _sport;
+    if (_isLoading || _loadedSports.contains(targetSport)) return;
     _isLoading = true;
-    _loadError = null;
+    _loadErrorBySport[targetSport] = null;
     _safeNotify();
 
     try {
-      final loaded = await _repository.getLatestData();
-      _data = loaded;
+      final loaded = await _repository.getLatestData(sport: targetSport);
+      if (loaded != null) {
+        _dataBySport[targetSport] = loaded;
+      }
       _now = _nowProvider().toUtc();
       _invalidateAnalysedCache();
     } catch (e) {
-      _loadError = e.toString();
+      _loadErrorBySport[targetSport] = e.toString();
     } finally {
-      _hasAttemptedLoad = true;
+      _loadedSports.add(targetSport);
       _isLoading = false;
       _safeNotify();
     }
 
-    if (_isScreenActive) {
+    if (_isScreenActive && _sport == targetSport) {
       await pollLiveScores(forceBuildMap: true);
+      _triggerScoreboardPollsForActiveTab();
     }
   }
 
   Future<void> refreshFromBackend() async {
     if (_isLoading) return;
-    _loadError = null;
+    final targetSport = _sport;
+    _loadErrorBySport[targetSport] = null;
     try {
-      final loaded = await _repository.getLatestData(forceRefresh: true);
+      final loaded = await _repository.getLatestData(
+        sport: targetSport,
+        forceRefresh: true,
+      );
       if (loaded != null) {
-        _data = loaded;
+        _dataBySport[targetSport] = loaded;
       }
       _now = _nowProvider().toUtc();
       _invalidateAnalysedCache();
     } catch (e) {
-      _loadError = e.toString();
+      _loadErrorBySport[targetSport] = e.toString();
     }
     _safeNotify();
     await pollLiveScores(forceDue: true, forceBuildMap: true);
-    if (_tab == CbbTab.games && _gamesSubTab == CbbGamesSubTab.finished) {
-      await pollFinishedGames(onlyDueOrMissing: true);
-    }
+    _triggerScoreboardPollsForActiveTab();
   }
 
   Future<bool> fetchLatestOdds(String adminKey) async {
     final trimmed = adminKey.trim();
     if (trimmed.isEmpty || _isRefreshing) return false;
 
+    final targetSport = _sport;
     _isRefreshing = true;
     _refreshNotice = null;
     _safeNotify();
 
     try {
-      final fresh = await _repository.refreshOdds(trimmed);
+      final fresh =
+          await _repository.refreshOdds(trimmed, sport: targetSport);
       _sessionAdminKey = trimmed;
-      _data = fresh;
+      _dataBySport[targetSport] = fresh;
+      _loadedSports.add(targetSport);
       _now = _nowProvider().toUtc();
       _invalidateAnalysedCache();
       final remaining = fresh.oddsApiCredits?.remaining;
@@ -579,9 +804,7 @@ class CollegeBasketballProvider with ChangeNotifier {
       );
       _safeNotify();
       await pollLiveScores(forceDue: true, forceBuildMap: true);
-      if (_tab == CbbTab.games && _gamesSubTab == CbbGamesSubTab.finished) {
-        await pollFinishedGames(onlyDueOrMissing: true);
-      }
+      _triggerScoreboardPollsForActiveTab();
       return true;
     } on AdminAuthException catch (e) {
       _sessionAdminKey = null;
@@ -597,6 +820,30 @@ class CollegeBasketballProvider with ChangeNotifier {
     }
   }
 
+  void setSport(OddsSport next) {
+    if (_sport == next) return;
+    _sport = next;
+    _standingsConference = 'All';
+    _standingsLimit = kStandingsPageSize;
+    _standingsQuery = '';
+    _finishedDayCount = kFinishedInitialDays;
+    _finishedQuery = '';
+    _refreshNotice = null;
+    _liveScores = const {};
+    _invalidateAnalysedCache();
+    _safeNotify();
+
+    if (!_loadedSports.contains(next)) {
+      unawaited(loadInitialData());
+    } else if (_isScreenActive) {
+      _syncPollingTimers();
+      unawaited(pollLiveScores(forceBuildMap: true));
+      _triggerScoreboardPollsForActiveTab();
+    } else {
+      _triggerScoreboardPollsForActiveTab();
+    }
+  }
+
   void setTab(CbbTab next) {
     if (_tab == next) return;
     _tab = next;
@@ -609,8 +856,8 @@ class CollegeBasketballProvider with ChangeNotifier {
     _gamesSubTab = next;
     _safeNotify();
     _syncPollingTimers();
-    if (next == CbbGamesSubTab.finished && !_isScreenActive) {
-      unawaited(pollFinishedGames(onlyDueOrMissing: true));
+    if (!_isScreenActive) {
+      _triggerScoreboardPollsForActiveTab();
     }
   }
 
@@ -643,6 +890,21 @@ class CollegeBasketballProvider with ChangeNotifier {
 
   Future<void> retryFinishedGames() => pollFinishedGames(onlyDueOrMissing: true);
 
+  Future<void> refreshUpsets() async {
+    if (_isRefreshingUpsets) return;
+    _isRefreshingUpsets = true;
+    _safeNotify();
+    try {
+      await pollFinishedGames(
+        onlyDueOrMissing: false,
+        maxDays: kFinishedInitialDays,
+      );
+    } finally {
+      _isRefreshingUpsets = false;
+      _safeNotify();
+    }
+  }
+
   void setGender(CbbGender next) {
     if (_gender == next) return;
     _gender = next;
@@ -654,12 +916,8 @@ class CollegeBasketballProvider with ChangeNotifier {
     _safeNotify();
     if (_isScreenActive) {
       unawaited(pollLiveScores(forceBuildMap: true));
-      if (_tab == CbbTab.games && _gamesSubTab == CbbGamesSubTab.finished) {
-        unawaited(pollFinishedGames(onlyDueOrMissing: true));
-      }
-    } else if (_tab == CbbTab.games && _gamesSubTab == CbbGamesSubTab.finished) {
-      unawaited(pollFinishedGames(onlyDueOrMissing: true));
     }
+    _triggerScoreboardPollsForActiveTab();
   }
 
   void setFilter(CbbGameFilter next) {
@@ -717,6 +975,22 @@ class CollegeBasketballProvider with ChangeNotifier {
     _syncPollingTimers();
   }
 
+  void _triggerScoreboardPollsForActiveTab() {
+    if (_tab != CbbTab.games) return;
+    if (_gamesSubTab == CbbGamesSubTab.finished) {
+      unawaited(pollFinishedGames(onlyDueOrMissing: true));
+    } else if (_gamesSubTab == CbbGamesSubTab.upsets) {
+      unawaited(
+        pollFinishedGames(
+          onlyDueOrMissing: true,
+          maxDays: kFinishedInitialDays,
+        ),
+      );
+    } else if (_gamesSubTab == CbbGamesSubTab.upcoming) {
+      unawaited(_pollUpcomingScoreboardDays());
+    }
+  }
+
   void _syncPollingTimers() {
     if (!_isScreenActive || _isDisposed) {
       _liveTimer?.cancel();
@@ -734,16 +1008,18 @@ class CollegeBasketballProvider with ChangeNotifier {
       unawaited(pollLiveScores(forceBuildMap: true));
     }
 
-    final onFinishedTab =
-        _tab == CbbTab.games && _gamesSubTab == CbbGamesSubTab.finished;
-    if (onFinishedTab) {
+    final needsScoreboardTimer = _tab == CbbTab.games &&
+        (_gamesSubTab == CbbGamesSubTab.finished ||
+            _gamesSubTab == CbbGamesSubTab.upsets ||
+            _gamesSubTab == CbbGamesSubTab.upcoming);
+    if (needsScoreboardTimer) {
       if (_finishedTimer == null) {
         _finishedTimer = Timer.periodic(
           kFinishedRefreshInterval,
-          (_) => unawaited(pollFinishedGames()),
+          (_) => _triggerScoreboardPollsForActiveTab(),
         );
-        unawaited(pollFinishedGames(onlyDueOrMissing: true));
       }
+      _triggerScoreboardPollsForActiveTab();
     } else {
       _finishedTimer?.cancel();
       _finishedTimer = null;
@@ -769,7 +1045,11 @@ class CollegeBasketballProvider with ChangeNotifier {
 
     final watchedByDay = <String, List<CbbGame>>{};
     for (final game in league.games) {
-      if (game.home.teamId == null || game.away.teamId == null) continue;
+      final hasHome =
+          (game.home.teamId?.isNotEmpty ?? false) || game.home.name.isNotEmpty;
+      final hasAway =
+          (game.away.teamId?.isNotEmpty ?? false) || game.away.name.isNotEmpty;
+      if (!hasHome || !hasAway) continue;
       final tipoff = game.commenceDateTime;
       if (tipoff == null) continue;
       if (tipoff.isAfter(current.add(kLiveLookahead)) ||
@@ -868,15 +1148,41 @@ class CollegeBasketballProvider with ChangeNotifier {
     return false;
   }
 
-  Future<void> pollFinishedGames({bool onlyDueOrMissing = false}) async {
+  Future<void> _pollUpcomingScoreboardDays() async {
+    if (_isDisposed) return;
+    final league = activeLeague;
+    if (league == null) return;
+    final slug = scoreboardSlug(league.oddsSportKey);
+    final current = _nowProvider().toUtc();
+    final days = upcomingEspnDays(3, current);
+    await _pollScoreboardDays(slug, days, current, onlyDueOrMissing: true);
+  }
+
+  Future<void> pollFinishedGames({
+    bool onlyDueOrMissing = false,
+    int? maxDays,
+  }) async {
     if (_isDisposed) return;
     final league = activeLeague;
     if (league == null) return;
 
     final slug = scoreboardSlug(league.oddsSportKey);
     final current = _nowProvider().toUtc();
-    final days = recentEspnDays(_finishedDayCount, current);
+    final days = recentEspnDays(maxDays ?? _finishedDayCount, current);
+    await _pollScoreboardDays(
+      slug,
+      days,
+      current,
+      onlyDueOrMissing: onlyDueOrMissing,
+    );
+  }
 
+  Future<void> _pollScoreboardDays(
+    String slug,
+    List<String> days,
+    DateTime current, {
+    required bool onlyDueOrMissing,
+  }) async {
     final toFetch = <String>[];
     var seededLoading = false;
 

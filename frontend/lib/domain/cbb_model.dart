@@ -6,6 +6,7 @@ library;
 
 import 'dart:math' as math;
 import '../models/college_basketball.dart';
+import '../services/cbb_live_scores_service.dart';
 
 class CbbModelSettings {
   static const double homeCourtPts = 3.0;
@@ -25,6 +26,87 @@ class CbbModelSettings {
   static const double maxValuePrice = 300.0;
   static const double minLineGapPts = 1.5;
   static const double maxSpreadForLean = 15.0;
+
+  final double homeCourt;
+  final int marginShrink;
+  final int winPctPrior;
+  final double winPctWeight;
+  final int venuePrior;
+  final double venueWeight;
+  final double streakPerGame;
+  final double streakCap;
+  final double marginSigma;
+  final double maxRecordsWt;
+  final int recordsWtGames;
+  final double minMlEv;
+  final double minMlEdge;
+  final double minValPrice;
+  final double maxValPrice;
+  final double minLineGap;
+  final double maxSpreadLean;
+
+  const CbbModelSettings({
+    this.homeCourt = homeCourtPts,
+    this.marginShrink = marginShrinkGames,
+    this.winPctPrior = winPctPriorGames,
+    this.winPctWeight = winPctPts,
+    this.venuePrior = venuePriorGames,
+    this.venueWeight = venuePts,
+    this.streakPerGame = streakPtsPerGame,
+    this.streakCap = streakCapPts,
+    this.marginSigma = marginSigmaPts,
+    this.maxRecordsWt = maxRecordsWeight,
+    this.recordsWtGames = recordsWeightGames,
+    this.minMlEv = minMoneylineEv,
+    this.minMlEdge = minMoneylineEdge,
+    this.minValPrice = minValuePrice,
+    this.maxValPrice = maxValuePrice,
+    this.minLineGap = minLineGapPts,
+    this.maxSpreadLean = maxSpreadForLean,
+  });
+
+  static const CbbModelSettings college = CbbModelSettings();
+
+  static const CbbModelSettings nba = CbbModelSettings(
+    homeCourt: 2.5,
+    marginShrink: 10,
+    winPctPrior: 10,
+    winPctWeight: 10.0,
+    venuePrior: 6,
+    venueWeight: 2.0,
+    marginSigma: 12.5,
+    maxRecordsWt: 0.30,
+    recordsWtGames: 20,
+    maxSpreadLean: 14.0,
+  );
+
+  static const CbbModelSettings nfl = CbbModelSettings(
+    homeCourt: 1.5,
+    marginShrink: 4,
+    winPctPrior: 4,
+    winPctWeight: 10.0,
+    venuePrior: 3,
+    venueWeight: 2.0,
+    marginSigma: 13.5,
+    maxRecordsWt: 0.30,
+    recordsWtGames: 6,
+    maxSpreadLean: 14.0,
+  );
+
+  static const CbbModelSettings tennis = CbbModelSettings(
+    homeCourt: 0.0,
+    marginSigma: 5.5,
+    maxRecordsWt: 0.25,
+    maxSpreadLean: 0.0,
+    minLineGap: double.infinity,
+  );
+
+  static CbbModelSettings forSportKey(String oddsSportKey) {
+    if (oddsSportKey.startsWith('tennis')) return tennis;
+    if (oddsSportKey == 'basketball_nba') return nba;
+    if (oddsSportKey == 'americanfootball_nfl') return nfl;
+    return college;
+  }
 }
 
 enum CbbConfidence {
@@ -108,22 +190,42 @@ class CbbTotalLean {
   });
 }
 
+enum CbbMismatchKind { record, rank }
+
+enum CbbPredictionBasis { records, rankings }
+
+enum CbbUpsetKind { live, finalState }
+
+class CbbUpset {
+  final CbbUpsetKind kind;
+  final CbbSide underdog;
+
+  const CbbUpset({required this.kind, required this.underdog});
+}
+
 class CbbRecordOddsMismatch {
   final CbbSide side;
+  final CbbMismatchKind kind;
   final double homeWinPct;
   final double awayWinPct;
+  final int? homeRank;
+  final int? awayRank;
   final double homePrice;
   final double awayPrice;
 
   const CbbRecordOddsMismatch({
     required this.side,
+    this.kind = CbbMismatchKind.record,
     required this.homeWinPct,
     required this.awayWinPct,
+    this.homeRank,
+    this.awayRank,
     required this.homePrice,
     required this.awayPrice,
   });
 
   double winPctFor(CbbSide s) => s == CbbSide.home ? homeWinPct : awayWinPct;
+  int? rankFor(CbbSide s) => s == CbbSide.home ? homeRank : awayRank;
   double priceFor(CbbSide s) => s == CbbSide.home ? homePrice : awayPrice;
 }
 
@@ -151,6 +253,7 @@ class CbbGamePrediction {
   final double? recordsHomeProb;
   final double recordsWeight;
   final bool recordsDisagree;
+  final CbbPredictionBasis basis;
   final bool smallSample;
   final double? projectedMargin;
   final double? projectedTotal;
@@ -172,6 +275,7 @@ class CbbGamePrediction {
     required this.recordsHomeProb,
     required this.recordsWeight,
     required this.recordsDisagree,
+    this.basis = CbbPredictionBasis.records,
     required this.smallSample,
     required this.projectedMargin,
     required this.projectedTotal,
@@ -331,6 +435,29 @@ int parseStreak(String? streak) {
 }
 
 CbbRecordOddsMismatch? findRecordOddsMismatch(CbbGame game) {
+  final homeRank = game.home.rank;
+  final awayRank = game.away.rank;
+  if (homeRank != null && awayRank != null) {
+    final hp = game.bestMoneyline.home?.price;
+    final ap = game.bestMoneyline.away?.price;
+    if (hp == null || ap == null || hp == ap || homeRank == awayRank) {
+      return null;
+    }
+    final betterRanked = homeRank < awayRank ? CbbSide.home : CbbSide.away;
+    final favourite = hp < ap ? CbbSide.home : CbbSide.away;
+    if (betterRanked == favourite) return null;
+    return CbbRecordOddsMismatch(
+      side: betterRanked,
+      kind: CbbMismatchKind.rank,
+      homeWinPct: 0,
+      awayWinPct: 0,
+      homeRank: homeRank,
+      awayRank: awayRank,
+      homePrice: hp,
+      awayPrice: ap,
+    );
+  }
+
   final home = parseRecord(game.home.record);
   final away = parseRecord(game.away.record);
   final homePrice = game.bestMoneyline.home?.price;
@@ -352,11 +479,35 @@ CbbRecordOddsMismatch? findRecordOddsMismatch(CbbGame game) {
 
   return CbbRecordOddsMismatch(
     side: betterRecord,
+    kind: CbbMismatchKind.record,
     homeWinPct: homeWinPct,
     awayWinPct: awayWinPct,
     homePrice: homePrice,
     awayPrice: awayPrice,
   );
+}
+
+/// The betting favorite trailing (live) or beaten (final). Null without a
+/// market favorite or a score.
+CbbUpset? findUpset(CbbGamePrediction? prediction, CbbLiveScore? live) {
+  final marketHome = prediction?.marketHomeProb;
+  if (marketHome == null || marketHome == 0.5 || live == null) return null;
+  final favorite = marketHome > 0.5 ? CbbSide.home : CbbSide.away;
+  final underdog = otherSide(favorite);
+  if (live.state == CbbLiveState.finalState) {
+    return live.winner == underdog
+        ? CbbUpset(kind: CbbUpsetKind.finalState, underdog: underdog)
+        : null;
+  }
+  final dog = live.scoreFor(underdog);
+  final fav = live.scoreFor(favorite);
+  if (live.state == CbbLiveState.live &&
+      dog != null &&
+      fav != null &&
+      dog > fav) {
+    return CbbUpset(kind: CbbUpsetKind.live, underdog: underdog);
+  }
+  return null;
 }
 
 double _regressedPct(({int wins, int losses}) rec, int priorGames) {
@@ -393,7 +544,7 @@ class _TeamNumbers {
   });
 }
 
-_TeamNumbers? _teamNumbers(CbbGameSide side) {
+_TeamNumbers? _teamNumbers(CbbGameSide side, CbbModelSettings s) {
   if (side.teamId == null || side.teamId!.isEmpty) return null;
   final record = parseRecord(side.record);
   if (record == null) return null;
@@ -408,15 +559,12 @@ _TeamNumbers? _teamNumbers(CbbGameSide side) {
   return _TeamNumbers(
     record: record,
     games: games,
-    winPct: _regressedPct(record, CbbModelSettings.winPctPriorGames),
+    winPct: _regressedPct(record, s.winPctPrior),
     venue: venue,
-    venuePct: venue != null && venueGames > 0
-        ? _regressedPct(venue, CbbModelSettings.venuePriorGames)
-        : null,
+    venuePct:
+        venue != null && venueGames > 0 ? _regressedPct(venue, s.venuePrior) : null,
     net: net,
-    shrunkNet: net == null
-        ? null
-        : (net * games) / (games + CbbModelSettings.marginShrinkGames),
+    shrunkNet: net == null ? null : (net * games) / (games + s.marginShrink),
     streak: parseStreak(side.streak),
     ppg: side.ppg,
     oppPpg: side.oppPpg,
@@ -439,9 +587,13 @@ class _RecordsModel {
   });
 }
 
-_RecordsModel _recordsModel(_TeamNumbers home, _TeamNumbers away) {
+_RecordsModel _recordsModel(
+  _TeamNumbers home,
+  _TeamNumbers away,
+  CbbModelSettings s,
+) {
   final contributions = <({_ContribKey key, double pts})>[
-    (key: _ContribKey.home, pts: CbbModelSettings.homeCourtPts),
+    (key: _ContribKey.home, pts: s.homeCourt),
   ];
 
   if (home.shrunkNet != null && away.shrunkNet != null) {
@@ -452,19 +604,19 @@ _RecordsModel _recordsModel(_TeamNumbers home, _TeamNumbers away) {
   contributions.add(
     (
       key: _ContribKey.record,
-      pts: (home.winPct - away.winPct) * CbbModelSettings.winPctPts,
+      pts: (home.winPct - away.winPct) * s.winPctWeight,
     ),
   );
   if (home.venuePct != null && away.venuePct != null) {
     contributions.add(
       (
         key: _ContribKey.venue,
-        pts: (home.venuePct! - away.venuePct!) * CbbModelSettings.venuePts,
+        pts: (home.venuePct! - away.venuePct!) * s.venueWeight,
       ),
     );
   }
-  double form(int n) => (n * CbbModelSettings.streakPtsPerGame)
-      .clamp(-CbbModelSettings.streakCapPts, CbbModelSettings.streakCapPts);
+  double form(int n) =>
+      (n * s.streakPerGame).clamp(-s.streakCap, s.streakCap);
   contributions.add(
     (key: _ContribKey.form, pts: form(home.streak) - form(away.streak)),
   );
@@ -480,8 +632,22 @@ _RecordsModel _recordsModel(_TeamNumbers home, _TeamNumbers away) {
   return _RecordsModel(
     margin: margin,
     contributions: contributions,
-    homeProb: normalCdf(margin / CbbModelSettings.marginSigmaPts),
+    homeProb: normalCdf(margin / s.marginSigma),
     total: total,
+  );
+}
+
+_RecordsModel? _rankingModel(CbbGame game, CbbModelSettings s) {
+  final hp = game.home.points;
+  final ap = game.away.points;
+  if (hp == null || ap == null || hp <= 0 || ap <= 0) return null;
+  final homeProb = hp / (hp + ap);
+  final margin = _probToMargin(homeProb, s);
+  return _RecordsModel(
+    margin: margin,
+    contributions: [(key: _ContribKey.record, pts: margin)],
+    homeProb: homeProb,
+    total: null,
   );
 }
 
@@ -510,11 +676,11 @@ double? _blend(double? market, double? records, double weight) {
   return market ?? records;
 }
 
-double _marginToProb(double margin) =>
-    normalCdf(margin / CbbModelSettings.marginSigmaPts);
+double _marginToProb(double margin, CbbModelSettings s) =>
+    normalCdf(margin / s.marginSigma);
 
-double _probToMargin(double prob) =>
-    normalQuantile(prob) * CbbModelSettings.marginSigmaPts;
+double _probToMargin(double prob, CbbModelSettings s) =>
+    normalQuantile(prob) * s.marginSigma;
 
 CbbSide? _favorsHigher(double? h, double? a, double minGap) {
   if (h == null || a == null || (h - a).abs() < minGap) return null;
@@ -528,16 +694,21 @@ CbbSide? _favorsHigher(double? h, double? a, double minGap) {
 CbbGamePrediction? predictGame(
   CbbGame game, {
   Map<String, CbbTeam>? teamsById,
+  CbbModelSettings settings = CbbModelSettings.college,
 }) {
-  final home = _teamNumbers(game.home);
-  final away = _teamNumbers(game.away);
-  final records = home != null && away != null ? _recordsModel(home, away) : null;
+  final s = settings;
+  final home = _teamNumbers(game.home, s);
+  final away = _teamNumbers(game.away, s);
+  final ranked = home != null && away != null ? null : _rankingModel(game, s);
+  final records =
+      home != null && away != null ? _recordsModel(home, away, s) : ranked;
 
   final double recordsWeight;
   if (home != null && away != null) {
     final minGames = math.min(home.games, away.games);
-    recordsWeight = (CbbModelSettings.maxRecordsWeight * minGames) /
-        (minGames + CbbModelSettings.recordsWeightGames);
+    recordsWeight = (s.maxRecordsWt * minGames) / (minGames + s.recordsWtGames);
+  } else if (ranked != null) {
+    recordsWeight = s.maxRecordsWt;
   } else {
     recordsWeight = 0.0;
   }
@@ -546,9 +717,9 @@ CbbGamePrediction? predictGame(
       game.consensusSpread != null ? -game.consensusSpread!.home : null;
   final double? fairHome = game.fairWinProb?.home;
   final double? marketProbMargin =
-      fairHome != null ? _probToMargin(fairHome) : spreadMargin;
+      fairHome != null ? _probToMargin(fairHome, s) : spreadMargin;
   final double? marketHomeProb =
-      fairHome ?? (spreadMargin != null ? _marginToProb(spreadMargin) : null);
+      fairHome ?? (spreadMargin != null ? _marginToProb(spreadMargin, s) : null);
   final double? recordsHomeProb = records?.homeProb;
 
   final blendedProbMargin =
@@ -561,7 +732,7 @@ CbbGamePrediction? predictGame(
   } else if (recordsWeight == 0 && fairHome != null) {
     homeProb = fairHome;
   } else {
-    homeProb = _marginToProb(blendedProbMargin);
+    homeProb = _marginToProb(blendedProbMargin, s);
   }
   final awayProb = 1 - homeProb;
 
@@ -591,15 +762,15 @@ CbbGamePrediction? predictGame(
     final best = game.bestMoneyline.forSide(side) ?? range.best;
     if (best == null ||
         fairHome == null ||
-        best.price < CbbModelSettings.minValuePrice ||
-        best.price > CbbModelSettings.maxValuePrice) {
+        best.price < s.minValPrice ||
+        best.price > s.maxValPrice) {
       continue;
     }
     final prob = side == CbbSide.home ? homeProb : awayProb;
     final ev = prob * americanToDecimal(best.price) - 1;
     final edge = prob - impliedProb(best.price);
-    if (ev >= CbbModelSettings.minMoneylineEv &&
-        edge >= CbbModelSettings.minMoneylineEdge &&
+    if (ev >= s.minMlEv &&
+        edge >= s.minMlEdge &&
         (moneylineValue == null || ev > moneylineValue.ev)) {
       moneylineValue = CbbMoneylineValue(
         side: side,
@@ -616,9 +787,9 @@ CbbGamePrediction? predictGame(
       spreadMargin != null &&
       projectedMargin != null &&
       records != null &&
-      spreadMargin.abs() <= CbbModelSettings.maxSpreadForLean) {
+      spreadMargin.abs() <= s.maxSpreadLean) {
     final gap = projectedMargin - spreadMargin;
-    if (gap.abs() >= CbbModelSettings.minLineGapPts) {
+    if (gap.abs() >= s.minLineGap) {
       final side = gap > 0 ? CbbSide.home : CbbSide.away;
       spreadLean = CbbSpreadLean(
         pick: side,
@@ -633,7 +804,7 @@ CbbGamePrediction? predictGame(
       projectedTotal != null &&
       records?.total != null) {
     final gap = projectedTotal - game.consensusTotal!;
-    if (gap.abs() >= CbbModelSettings.minLineGapPts) {
+    if (gap.abs() >= s.minLineGap) {
       totalLean = CbbTotalLean(
         pick: gap > 0 ? CbbTotalPick.over : CbbTotalPick.under,
         line: game.consensusTotal!,
@@ -805,6 +976,8 @@ CbbGamePrediction? predictGame(
     recordsHomeProb: recordsHomeProb,
     recordsWeight: recordsWeight,
     recordsDisagree: recordsDisagree,
+    basis:
+        ranked != null ? CbbPredictionBasis.rankings : CbbPredictionBasis.records,
     smallSample:
         home != null && away != null && math.min(home.games, away.games) < 4,
     projectedMargin: projectedMargin,

@@ -184,7 +184,7 @@ class _MainNavigationState extends State<MainNavigation> {
       const _NavDef(
         Icons.paid_outlined,
         Icons.paid_rounded,
-        'College Odds',
+        'Odds',
         _kBrandPinkDark,
       ),
     ];
@@ -410,6 +410,9 @@ class _MainNavigationState extends State<MainNavigation> {
     Sport currentSport,
     bool isCollegeOdds,
   ) {
+    final oddsTitle = isCollegeOdds
+        ? context.watch<CollegeBasketballProvider>().sport.title
+        : currentSport.name;
     return AppBar(
       title: Row(
         mainAxisSize: MainAxisSize.min,
@@ -420,7 +423,7 @@ class _MainNavigationState extends State<MainNavigation> {
             size: 22,
           ),
           const SizedBox(width: 8),
-          Text(isCollegeOdds ? 'College Odds' : currentSport.name),
+          Text(oddsTitle),
         ],
       ),
       actions: [

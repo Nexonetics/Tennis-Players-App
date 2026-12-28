@@ -5,13 +5,14 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import '../models/college_basketball.dart';
 import 'logging_http_client.dart';
 
 const String _espnScoreboardBase =
-    'https://site.api.espn.com/apis/site/v2/sports/basketball';
+    'https://site.api.espn.com/apis/site/v2/sports';
 const Duration _maxTipoffDrift = Duration(hours: 6);
 const Duration _requestTimeout = Duration(seconds: 12);
 
@@ -92,10 +93,16 @@ class EspnCbbGame {
   });
 }
 
+const Map<String, String> _scoreboardSlugs = {
+  'basketball_wncaab': 'basketball/womens-college-basketball',
+  'basketball_nba': 'basketball/nba',
+  'americanfootball_nfl': 'football/nfl',
+  'tennis_atp': 'tennis/atp',
+  'tennis_wta': 'tennis/wta',
+};
+
 String scoreboardSlug(String oddsSportKey) {
-  return oddsSportKey == 'basketball_wncaab'
-      ? 'womens-college-basketball'
-      : 'mens-college-basketball';
+  return _scoreboardSlugs[oddsSportKey] ?? 'basketball/mens-college-basketball';
 }
 
 DateTime _nthSundayUtc(int year, int month, int nth, int utcHour) {
@@ -135,6 +142,16 @@ List<String> recentEspnDays(int count, [DateTime? now]) {
   final eastern = toEasternTime(now ?? DateTime.now());
   return List.generate(count, (i) {
     final date = DateTime.utc(eastern.year, eastern.month, eastern.day - i);
+    return _formatYyyyMmDd(date);
+  });
+}
+
+/// Today and the next [count - 1] US Eastern dates as `YYYYMMDD`, oldest first.
+List<String> upcomingEspnDays(int count, [DateTime? now]) {
+  if (count <= 0) return const [];
+  final eastern = toEasternTime(now ?? DateTime.now());
+  return List.generate(count, (i) {
+    final date = DateTime.utc(eastern.year, eastern.month, eastern.day + i);
     return _formatYyyyMmDd(date);
   });
 }
@@ -272,19 +289,151 @@ List<EspnCbbGame> parseEspnScoreboardEvents(Map<String, dynamic> data) {
   return out;
 }
 
+EspnCbbTeam _parseTennisPlayer(Map<String, dynamic>? comp) {
+  final athlete = _asMap(comp?['athlete']);
+  final displayName = athlete?['displayName']?.toString().trim() ?? '';
+  final lastName = athlete?['lastName']?.toString().trim() ?? '';
+  final flagRaw = athlete?['flag'];
+  String? logo;
+  if (flagRaw is String && flagRaw.trim().isNotEmpty) {
+    logo = flagRaw.trim();
+  } else if (flagRaw is Map) {
+    final href = flagRaw['href']?.toString().trim();
+    if (href != null && href.isNotEmpty) logo = href;
+  }
+  return EspnCbbTeam(
+    name: displayName,
+    shortName: lastName.isNotEmpty ? lastName : displayName,
+    logo: logo,
+  );
+}
+
+/// Tennis scoreboard: tournaments -> singles draws -> matches.
+/// Score = sets won (current set excluded while live).
+List<EspnCbbGame> parseTennisScoreboardEvents(
+  Map<String, dynamic> data,
+  String day,
+) {
+  final events = data['events'];
+  if (events is! List) return const [];
+
+  final out = <EspnCbbGame>[];
+  for (final rawEvent in events) {
+    final event = _asMap(rawEvent);
+    if (event == null) continue;
+    final groupings = event['groupings'];
+    if (groupings is! List) continue;
+    for (final rawGroup in groupings) {
+      final group = _asMap(rawGroup);
+      final groupName =
+          _asMap(group?['grouping'])?['displayName']?.toString() ?? '';
+      if (!groupName.contains('Singles')) continue;
+      final comps = group?['competitions'];
+      if (comps is! List) continue;
+
+      for (final rawComp in comps) {
+        final comp = _asMap(rawComp);
+        if (comp == null) continue;
+        final startsAt = comp['date']?.toString() ?? '';
+        if (startsAt.isEmpty || espnDay(startsAt) != day) continue;
+
+        final competitors = comp['competitors'];
+        if (competitors is! List) continue;
+        Map<String, dynamic>? home;
+        Map<String, dynamic>? away;
+        for (final rawC in competitors) {
+          final c = _asMap(rawC);
+          if (c == null) continue;
+          if (c['homeAway'] == 'home') home = c;
+          if (c['homeAway'] == 'away') away = c;
+        }
+        final homeId = home?['id']?.toString();
+        final awayId = away?['id']?.toString();
+        if (homeId == null ||
+            homeId.isEmpty ||
+            awayId == null ||
+            awayId.isEmpty) {
+          continue;
+        }
+
+        final statusType = _asMap(_asMap(comp['status'])?['type']);
+        final rawState = statusType?['state']?.toString();
+        final completed = statusType?['completed'] == true;
+        final isPre = rawState == 'pre';
+        final CbbLiveState state = rawState == 'in'
+            ? CbbLiveState.live
+            : (completed ? CbbLiveState.finalState : CbbLiveState.off);
+
+        List<int> lineGames(Map<String, dynamic>? side) {
+          final lines = side?['linescores'];
+          if (lines is! List) return const [];
+          return lines
+              .map((l) => _parseScore(_asMap(l)?['value']) ?? 0)
+              .toList();
+        }
+
+        final games1 = lineGames(home);
+        final games2 = lineGames(away);
+        final doneSets =
+            math.max(0, state == CbbLiveState.live ? games1.length - 1 : games1.length);
+        int setsWon(List<int> mine, List<int> theirs) {
+          var count = 0;
+          for (var i = 0; i < doneSets && i < mine.length; i++) {
+            final t = i < theirs.length ? theirs[i] : 0;
+            if (mine[i] > t) count++;
+          }
+          return count;
+        }
+
+        final homeWinner = home?['winner'] == true;
+        final awayWinner = away?['winner'] == true;
+        final CbbSide? winner =
+            homeWinner ? CbbSide.home : (awayWinner ? CbbSide.away : null);
+        final rawId = comp['id']?.toString().trim() ?? '';
+
+        out.add(
+          EspnCbbGame(
+            id: rawId.isNotEmpty ? rawId : '$awayId@$homeId:$startsAt',
+            homeId: homeId,
+            awayId: awayId,
+            homeTeam: _parseTennisPlayer(home),
+            awayTeam: _parseTennisPlayer(away),
+            startsAt: startsAt,
+            isPre: isPre,
+            state: state,
+            status: statusType?['shortDetail']?.toString() ?? '',
+            home: isPre ? null : setsWon(games1, games2),
+            away: isPre ? null : setsWon(games2, games1),
+            winner: winner,
+          ),
+        );
+      }
+    }
+  }
+  return out;
+}
+
+String _foldName(String name) =>
+    name.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+
+bool _sameSide(CbbGameSide side, String espnId, String espnName) {
+  if (side.teamId != null && side.teamId!.isNotEmpty) {
+    return side.teamId == espnId;
+  }
+  return _foldName(side.name) == _foldName(espnName);
+}
+
 /// Finds the ESPN scoreboard entry corresponding to an odds-board [game],
 /// tolerating reversed home/away sides (e.g. neutral-site matchups).
 EspnCbbGame? findEspnGame(CbbGame game, List<EspnCbbGame> espnGames) {
-  final homeId = game.home.teamId;
-  final awayId = game.away.teamId;
-  if (homeId == null || awayId == null) return null;
-
   final tipoff = game.commenceDateTime;
   if (tipoff == null) return null;
 
   for (final e in espnGames) {
-    final sameWay = e.homeId == homeId && e.awayId == awayId;
-    final reversed = e.homeId == awayId && e.awayId == homeId;
+    final sameWay = _sameSide(game.home, e.homeId, e.homeTeam.name) &&
+        _sameSide(game.away, e.awayId, e.awayTeam.name);
+    final reversed = _sameSide(game.home, e.awayId, e.awayTeam.name) &&
+        _sameSide(game.away, e.homeId, e.homeTeam.name);
     if (!sameWay && !reversed) continue;
 
     final espnStart = DateTime.tryParse(e.startsAt)?.toUtc();
@@ -301,7 +450,7 @@ CbbLiveScore? findCbbScore(CbbGame game, List<EspnCbbGame> espnGames) {
   final e = findEspnGame(game, espnGames);
   if (e == null || e.isPre) return null;
 
-  final sameWay = e.homeId == game.home.teamId && e.awayId == game.away.teamId;
+  final sameWay = _sameSide(game.home, e.homeId, e.homeTeam.name);
 
   CbbSide? flip(CbbSide? side) {
     if (side == null) return null;
@@ -326,16 +475,20 @@ class CbbLiveScoresService {
         _ownsClient = false;
 
   Future<List<EspnCbbGame>> fetchScoreboard(String slug, String day) async {
+    final groups = slug.contains('college') ? '&groups=50' : '';
     final uri = Uri.parse(
-      '$_espnScoreboardBase/$slug/scoreboard?dates=$day&groups=50&limit=500',
+      '$_espnScoreboardBase/$slug/scoreboard?dates=$day$groups&limit=500',
     );
     final response = await _client.get(uri).timeout(_requestTimeout);
     if (response.statusCode != 200) {
-      throw Exception('College basketball scores: HTTP ${response.statusCode}');
+      throw Exception('Scores: HTTP ${response.statusCode}');
     }
     final decoded = jsonDecode(response.body);
     final map = _asMap(decoded);
     if (map == null) return const [];
+    if (slug.startsWith('tennis/')) {
+      return parseTennisScoreboardEvents(map, day);
+    }
     return parseEspnScoreboardEvents(map);
   }
 
