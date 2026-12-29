@@ -130,6 +130,8 @@ export interface UnifiedAthlete {
   losses?: number;
   imageUrl?: string;
   points?: string;
+  /** Tennis: ITF singles results on Kalshi over the last `days` days. */
+  recentForm?: { wins: number; losses: number; days: number; /** 'WLWWL', newest first. */ last5: string };
   /** The raw source record (sport-specific fields). */
   extraInfo?: Record<string, unknown>;
 }
@@ -296,6 +298,29 @@ export interface KalshiTennisBoard {
     players: { name: string; prob: number }[];
   }[];
 }
+
+/** kalshi_tennis_players.json (scripts/fetch_kalshi_tennis_players.py): players Kalshi lists that players.json lacks. */
+export interface KalshiTennisPlayersFile {
+  generated_at: string;
+  form_days: number;
+  players: {
+    id: string;
+    name: string;
+    country: string;
+    gender: 'M' | 'F';
+    source: 'Kalshi';
+    /** From ESPN / Wikidata, when they have the player. */
+    birth_date?: string;
+    height?: string;
+    playing_style?: string;
+    image_url?: string;
+  }[];
+  /** [wins, losses, last five newest first] by player id, for players.json ids too. */
+  form: Record<string, [number, number, string]>;
+}
+
+/** kalshi_tennis_results.json, by player id: [date, result, opponent, opponent's player id or '', tournament and round]. */
+export type KalshiMatchResult = [string, 'W' | 'L', string, string, string];
 
 /** GET /odds/{sport}/kalshi: Kalshi prices keyed by league, then odds-board game id. */
 export interface KalshiPrices {

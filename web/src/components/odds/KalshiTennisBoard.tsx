@@ -1,8 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Clock, Loader2 } from 'lucide-react';
-import { getKalshiTennis } from '@/lib/localDataService';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeftRight, Check, ChevronDown, Clock, Loader2 } from 'lucide-react';
+import { DoublesComparison, MatchComparison } from '@/components/odds/MatchComparison';
+import { buildPlayerLookup, marketGender, playerHref, unknownPlayer, type PlayerLookup } from '@/lib/kalshiPlayers';
+import { getAthletesBySport, getKalshiTennis } from '@/lib/localDataService';
+import type { GenderCategory } from '@/lib/sports';
 import type { KalshiTennisBoard as Board, KalshiTennisMatch } from '@/types';
 
 const POLL_MS = 60_000;
@@ -40,6 +44,18 @@ export function KalshiTennisBoard() {
   const [state, setState] = useState<MatchState>('upcoming');
   const [tour, setTour] = useState('all');
   const [futuresTour, setFuturesTour] = useState<'all' | 'atp' | 'wta'>('all');
+  // Until the player profiles load, names simply aren't links.
+  const [lookup, setLookup] = useState<PlayerLookup | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAthletesBySport('Tennis')
+      .then((athletes) => !cancelled && setLookup(() => buildPlayerLookup(athletes)))
+      .catch((err) => console.error('Failed to load tennis player profiles', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,9 +191,9 @@ export function KalshiTennisBoard() {
                 <h2 className="text-[11px] uppercase tracking-wider font-extrabold text-slate-500">
                   {g.name} <span className="font-semibold text-slate-400">· {g.matches.length}</span>
                 </h2>
-                <div className="grid gap-2.5 md:grid-cols-2">
+                <div className="grid grid-cols-1 items-start gap-2.5 md:grid-cols-2">
                   {g.matches.map((m) => (
-                    <MatchCard key={m.event} match={m} />
+                    <MatchCard key={m.event} match={m} lookup={lookup} />
                   ))}
                 </div>
               </section>
@@ -206,7 +222,7 @@ export function KalshiTennisBoard() {
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               {futures.map((f) => (
-                <FuturesCard key={f.event} market={f} />
+                <FuturesCard key={f.event} market={f} lookup={lookup} />
               ))}
             </div>
           )}
@@ -222,8 +238,40 @@ export function KalshiTennisBoard() {
   );
 }
 
-function MatchCard({ match }: { match: KalshiTennisMatch & { tourLabel: string } }) {
+/** A player name (or a "A / B" doubles pair), each linked to the player's details when we have a profile. */
+function PlayerName({ name, gender, lookup }: { name: string; gender: GenderCategory; lookup: PlayerLookup | null }) {
+  return name.split(' / ').map((part, i) => {
+    const athlete = lookup?.(part, gender);
+    return (
+      <React.Fragment key={part}>
+        {i > 0 && ' / '}
+        {athlete ? (
+          <Link href={playerHref(athlete)} title={`${part}: player details`} className="hover:text-brand-pink hover:underline">
+            {part}
+          </Link>
+        ) : (
+          part
+        )}
+      </React.Fragment>
+    );
+  });
+}
+
+function MatchCard({ match, lookup }: { match: KalshiTennisMatch & { tourLabel: string }; lookup: PlayerLookup | null }) {
+  const [comparing, setComparing] = useState(false);
+  const comparisonId = useId();
   const final = match.state === 'final';
+  const gender = marketGender(match.url);
+  // One player per side in singles, two in doubles; empty until the profiles load.
+  const [a = [], b = []] = lookup
+    ? match.players.map((p) => p.name.split(' / ').map((name) => lookup(name, gender) ?? unknownPlayer(name, gender)))
+    : [];
+  const comparison =
+    a.length === 1 && b.length === 1 && a[0].name !== b[0].name ? (
+      <MatchComparison id={comparisonId} a={a[0]} b={b[0]} />
+    ) : a.length === 2 && b.length === 2 ? (
+      <DoublesComparison id={comparisonId} a={[a[0], a[1]]} b={[b[0], b[1]]} />
+    ) : null;
   return (
     <article
       className={`rounded-2xl px-4 py-3 ${
@@ -263,7 +311,9 @@ function MatchCard({ match }: { match: KalshiTennisMatch & { tourLabel: string }
               )}
               <div className="min-w-0 flex-1">
                 <div className={`flex items-center gap-1.5 min-w-0 text-sm font-bold ${lost ? 'text-slate-400' : 'text-slate-900'}`}>
-                  <span className="truncate">{p.name}</span>
+                  <span className="truncate">
+                    <PlayerName name={p.name} gender={gender} lookup={lookup} />
+                  </span>
                   {final && match.winner === i && <Check className="w-4 h-4 shrink-0 text-emerald-600" aria-label="won" />}
                 </div>
                 {p.rank != null && (
@@ -286,11 +336,27 @@ function MatchCard({ match }: { match: KalshiTennisMatch & { tourLabel: string }
           );
         })}
       </div>
+      {comparison && (
+        <>
+          <button
+            type="button"
+            aria-expanded={comparing}
+            aria-controls={comparing ? comparisonId : undefined}
+            onClick={() => setComparing((v) => !v)}
+            className="flex w-full items-center justify-center gap-1.5 border-t border-slate-100 pt-3 pb-1 text-xs font-bold text-brand-pink hover:text-brand-pink-dark cursor-pointer"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+            {comparing ? 'Hide comparison' : 'Compare players'}
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${comparing ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {comparing && comparison}
+        </>
+      )}
     </article>
   );
 }
 
-function FuturesCard({ market }: { market: Board['futures'][number] }) {
+function FuturesCard({ market, lookup }: { market: Board['futures'][number]; lookup: PlayerLookup | null }) {
   const [all, setAll] = useState(false);
   const shown = all ? market.players : market.players.slice(0, FUTURES_SHOWN);
   const top = market.players[0]?.prob || 1;
@@ -312,7 +378,9 @@ function FuturesCard({ market }: { market: Board['futures'][number] }) {
       <ul className="mt-2 flex flex-col gap-1.5">
         {shown.map((p) => (
           <li key={p.name} className="flex items-center gap-2 text-xs">
-            <span className="w-36 sm:w-44 shrink-0 truncate font-semibold text-slate-700">{p.name}</span>
+            <span className="w-36 sm:w-44 shrink-0 truncate font-semibold text-slate-700">
+              <PlayerName name={p.name} gender={market.tour === 'wta' ? 'Women' : 'Men'} lookup={lookup} />
+            </span>
             <span className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
               <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(2, (p.prob / top) * 100)}%` }} />
             </span>

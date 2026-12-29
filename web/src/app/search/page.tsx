@@ -377,7 +377,7 @@ function SearchContent() {
                   {player.winRate !== undefined ? 'Win Rate' : 'Rank Points'}
                 </span>
                 <span className="font-extrabold text-[#FA2E72] text-sm tabular-nums">
-                  {player.winRate !== undefined ? `${player.winRate}%` : player.points}
+                  {player.winRate !== undefined ? `${player.winRate}%` : (player.points ?? '–')}
                 </span>
               </div>
 

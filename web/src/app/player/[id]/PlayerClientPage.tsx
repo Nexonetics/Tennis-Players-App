@@ -9,6 +9,7 @@ import { getAthleteById, getAthleteHistory } from '@/lib/localDataService';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { formatMonthYear, formatFullDate, athleteSlug } from '@/lib/format';
 import { formatRank, isRanked, isTeamSport, getCategoryLabel } from '@/lib/sports';
+import { RecentResults } from '@/components/player/RecentResults';
 import { RankingHistoryChart } from '@/components/player/RankingHistoryChart';
 
 interface TeamExtraInfo {
@@ -277,12 +278,14 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
                 <Star className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-500" />
                 <span>Points / Rating</span>
               </div>
-              <div className="text-2xl sm:text-3xl font-extrabold text-slate-800 mt-1 tabular-nums">{athlete.points}</div>
+              <div className="text-2xl sm:text-3xl font-extrabold text-slate-800 mt-1 tabular-nums">{athlete.points ?? '–'}</div>
               <div className="text-[10px] sm:text-xs text-slate-400 font-semibold mt-0.5">
-                {hasOfficialPoints ? 'Official ranking points' : 'Estimated from rank'}
+                {hasOfficialPoints ? 'Official ranking points' : athlete.points ? 'Estimated from rank' : 'No ranking points'}
               </div>
             </div>
           </div>
+
+          {athlete.sport === 'Tennis' && <RecentResults playerId={athlete.id} />}
 
           {/* Ranking History Chart Card */}
           <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-100 shadow-sm flex flex-col gap-4 relative">
@@ -361,6 +364,22 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
                       <div>
                         <div className="text-[10px] sm:text-xs font-semibold text-slate-400">Playing Style</div>
                         <div className="font-bold text-slate-800 text-sm sm:text-lg">{athlete.playingStyle}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {athlete.recentForm && (
+                    <div className="bg-slate-50 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 sm:gap-4 border border-slate-100">
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center text-[#FA2E72] shadow-xs shrink-0">
+                        <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] sm:text-xs font-semibold text-slate-400">
+                          ITF singles, last {athlete.recentForm.days} days
+                        </div>
+                        <div className="font-bold text-slate-800 text-sm sm:text-lg">
+                          {athlete.recentForm.wins} won, {athlete.recentForm.losses} lost
+                        </div>
                       </div>
                     </div>
                   )}

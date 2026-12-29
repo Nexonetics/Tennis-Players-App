@@ -194,7 +194,7 @@ function RankingsContent() {
                     {player.winRate !== undefined ? 'Win %' : 'Points'}
                   </span>
                   <span className="font-extrabold text-slate-900 text-sm sm:text-base tabular-nums">
-                    {player.winRate !== undefined ? `${player.winRate}%` : player.points}
+                    {player.winRate !== undefined ? `${player.winRate}%` : (player.points ?? '–')}
                   </span>
                 </div>
 

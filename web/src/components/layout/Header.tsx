@@ -114,7 +114,7 @@ const SearchResultRow = ({
 
     <div className="flex items-center gap-2 shrink-0 pl-2">
       <span className="text-[11px] font-extrabold text-[#FA2E72]">
-        {player.winRate !== undefined ? `${player.winRate}%` : player.points}
+        {player.winRate !== undefined ? `${player.winRate}%` : (player.points ?? '–')}
       </span>
       <ArrowRight
         className={`w-3.5 h-3.5 transition-transform ${

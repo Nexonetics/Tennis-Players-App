@@ -17,14 +17,13 @@ import {
   isRanked,
 } from '@/lib/sports';
 import { formatMonthYear, athleteSlug } from '@/lib/format';
+import { better, extraStr, moneyValue, splitStyle, type Slot } from '@/lib/compareStats';
 import { useElementWidth } from '@/hooks/useElementWidth';
 import { useOverlay } from '@/hooks/useOverlay';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { SportPills } from '@/components/ui/SportPills';
 import { CategoryToggle } from '@/components/ui/CategoryToggle';
-
-type Slot = 'A' | 'B';
 
 function formatAthleteMeta(athlete: UnifiedAthlete): string {
   const category = getCategoryLabel(athlete.sport, athlete.gender);
@@ -109,33 +108,6 @@ function visibleLabelIndices(xs: number[], chartPx: number, minGapPx = 30): Set<
 
 function numericPoints(points?: string): number | null {
   const n = Number(String(points ?? '').replace(/[^0-9.]/g, ''));
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-/** Which side wins a stat, or null when it can't be compared / is tied. */
-function better(a: number | null | undefined, b: number | null | undefined, lowerIsBetter = false): Slot | null {
-  if (a === null || a === undefined || b === null || b === undefined || a === b) return null;
-  return (lowerIsBetter ? a < b : a > b) ? 'A' : 'B';
-}
-
-/** A raw source-record field as display text, or null when missing/empty. */
-function extraStr(athlete: UnifiedAthlete, key: string): string | null {
-  const v = athlete.extraInfo?.[key];
-  if (v === null || v === undefined) return null;
-  const s = String(v).trim();
-  return s && s !== '0' ? s : null;
-}
-
-/** 'Right-Handed, Two-Handed Backhand' -> ['Right-Handed', 'Two-Handed Backhand'] */
-function splitStyle(style?: string): [string | null, string | null] {
-  if (!style) return [null, null];
-  const [plays, backhand] = style.split(',').map((part) => part.trim());
-  return [plays || null, backhand || null];
-}
-
-function moneyValue(money: string | null): number | null {
-  if (!money) return null;
-  const n = Number(money.replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
@@ -545,6 +517,17 @@ function ComparePageContent() {
       playerB.winRate !== undefined ? `${playerB.winRate}%` : null,
       better(playerA.winRate, playerB.winRate)
     );
+    const form = (p: UnifiedAthlete) => (p.recentForm ? `${p.recentForm.wins}/${p.recentForm.losses}` : null);
+    const formPct = (p: UnifiedAthlete) =>
+      p.recentForm ? p.recentForm.wins / (p.recentForm.wins + p.recentForm.losses) : null;
+    add(
+      `ITF W/L, ${playerA.recentForm?.days ?? playerB.recentForm?.days} days`,
+      form(playerA),
+      form(playerB),
+      better(formPct(playerA), formPct(playerB))
+    );
+    const last5 = (p: UnifiedAthlete) => (p.recentForm ? p.recentForm.last5.split('').join(' ') : null);
+    add('Last 5, newest first', last5(playerA), last5(playerB));
     add('Career Prize Money', prizeA, prizeB, better(moneyValue(prizeA), moneyValue(prizeB)));
     add('Points', playerA.points, playerB.points, better(numericPoints(playerA.points), numericPoints(playerB.points)));
   }

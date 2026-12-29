@@ -9,6 +9,8 @@ import {
   KalshiGameDetail,
   KalshiPrices,
   KalshiTennisBoard,
+  KalshiTennisPlayersFile,
+  KalshiMatchResult,
 } from '@/types';
 import { API_BASE_URL } from './api';
 
@@ -216,6 +218,28 @@ export function toUnifiedAthlete(
   };
 }
 
+/** Tennis players from players.json, then the ones only Kalshi lists; recent ITF form added to both. */
+async function getTennisAthletes(): Promise<UnifiedAthlete[]> {
+  const [ranked, kalshi] = await Promise.all([
+    getJsonData<TennisPlayer[]>('players.json'),
+    getJsonData<Partial<KalshiTennisPlayersFile>>('kalshi_tennis_players.json'),
+  ]);
+  const athletes = [
+    ...ranked.map((raw) => toUnifiedAthlete(raw, 'Tennis')),
+    // Drop the default style and estimated points: these players are unranked.
+    ...(kalshi.players ?? []).map((raw) => ({
+      ...toUnifiedAthlete(raw, 'Tennis'),
+      playingStyle: raw.playing_style,
+      points: undefined,
+    })),
+  ];
+  for (const athlete of athletes) {
+    const form = kalshi.form?.[athlete.id];
+    if (form) athlete.recentForm = { wins: form[0], losses: form[1], days: kalshi.form_days ?? 90, last5: form[2] };
+  }
+  return athletes;
+}
+
 const TEAM_NAME_ALIASES: Record<string, string> = {
   china: 'china pr',
   'united states': 'usa',
@@ -285,9 +309,7 @@ export async function getAthletesBySport(
 ): Promise<UnifiedAthlete[]> {
   if (!athletesCache[sport]) {
     let rawList: RawAthleteRecord[] = [];
-    if (sport === 'Tennis') {
-      rawList = await getJsonData<TennisPlayer[]>('players.json');
-    } else if (sport === 'Table Tennis') {
+    if (sport === 'Table Tennis') {
       rawList = await getJsonData<TableTennisPlayer[]>('tt_players.json');
     } else if (sport === 'Football') {
       rawList = await getJsonData<FootballTeam[]>('football_national_teams.json');
@@ -296,7 +318,8 @@ export async function getAthletesBySport(
       rawList = await getJsonData<RawAthleteRecord[]>('basketball_national_teams.json');
     }
 
-    const converted = rawList.map((item) => toUnifiedAthlete(item, sport));
+    const converted =
+      sport === 'Tennis' ? await getTennisAthletes() : rawList.map((item) => toUnifiedAthlete(item, sport));
 
     // Group by gender to ensure strict deduplication & sequential unique ranks per gender
     const menAthletes: UnifiedAthlete[] = [];
@@ -602,6 +625,9 @@ export async function getAthleteHistory(
   id: string,
   sport: 'Tennis' | 'Table Tennis' | 'Football' | 'Basketball' = 'Tennis'
 ): Promise<HistoryPoint[]> {
+  // Players only Kalshi lists are unranked: no history (and no need to scan every sport's file for one).
+  if (id.startsWith('k-')) return [];
+
   let primaryFilename = 'player_histories.json';
   if (sport === 'Table Tennis') primaryFilename = 'tt_player_histories.json';
   else if (sport === 'Football') primaryFilename = 'football_team_histories.json';
@@ -639,6 +665,12 @@ export async function getAthleteHistory(
   }
 
   return [];
+}
+
+/** A tennis player's latest ITF singles matches on Kalshi, newest first. */
+export async function getKalshiResults(id: string): Promise<KalshiMatchResult[]> {
+  const results = await getJsonData<Record<string, KalshiMatchResult[]>>('kalshi_tennis_results.json');
+  return results[id] ?? [];
 }
 
 export async function getUniqueCountries(
