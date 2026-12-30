@@ -452,16 +452,6 @@ function ComparePageContent() {
               ]
             : []),
           { label: 'Country', a: playerA.country, b: playerB.country, winner: null },
-          ...(playerA.winRate !== undefined || playerB.winRate !== undefined
-            ? [
-                {
-                  label: 'Win %',
-                  a: playerA.winRate !== undefined ? `${playerA.winRate}%` : 'N/A',
-                  b: playerB.winRate !== undefined ? `${playerB.winRate}%` : 'N/A',
-                  winner: better(playerA.winRate, playerB.winRate),
-                },
-              ]
-            : []),
           {
             label: 'Current Rank',
             a: formatRank(playerA.ranking),

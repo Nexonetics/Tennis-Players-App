@@ -10,6 +10,8 @@ import type { GenderCategory } from '@/lib/sports';
 import type { KalshiTennisBoard as Board, KalshiTennisMatch } from '@/types';
 
 const POLL_MS = 60_000;
+/** While a match is being played, to keep its score current. */
+const LIVE_POLL_MS = 20_000;
 /** The backend refreshes finished matches every five minutes. */
 const FINISHED_POLL_MS = 300_000;
 /** The last board seen, shown at once on the next visit while new prices load. Older than this, it isn't shown. */
@@ -68,7 +70,8 @@ export function KalshiTennisBoard() {
   /** The board on screen is the saved one from an earlier visit. */
   const [stale, setStale] = useState(false);
   const [view, setView] = useState<View>('matches');
-  const [state, setState] = useState<MatchState>('upcoming');
+  /** The tab picked; until then, Live when there is any live match. */
+  const [pickedState, setState] = useState<MatchState | null>(null);
   const [tour, setTour] = useState('all');
   const [futuresTour, setFuturesTour] = useState<'all' | 'atp' | 'wta'>('all');
   // Until the player profiles load, names simply aren't links.
@@ -87,12 +90,17 @@ export function KalshiTennisBoard() {
   useEffect(() => {
     let cancelled = false;
     let finishedAt = 0;
+    let loadedAt = 0;
+    let anyLive = false;
     const load = async () => {
       if (document.visibilityState !== 'visible') return;
+      if (Date.now() - loadedAt < (anyLive ? LIVE_POLL_MS : POLL_MS) - 1_000) return;
+      loadedAt = Date.now();
       const open = await getKalshiTennis('open');
       if (cancelled) return;
       if (open) {
         live = true;
+        anyLive = open.tours.some((t) => t.matches.some((m) => m.state === 'live'));
         setStale(false);
         saveBoard(open);
       }
@@ -114,7 +122,7 @@ export function KalshiTennisBoard() {
     };
     showSaved();
     load();
-    const timer = window.setInterval(load, POLL_MS);
+    const timer = window.setInterval(load, LIVE_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -134,6 +142,7 @@ export function KalshiTennisBoard() {
     for (const t of tours) for (const m of t.matches) c[m.state] += 1;
     return c;
   }, [tours]);
+  const state = pickedState ?? (counts.live > 0 ? 'live' : 'upcoming');
   const toursInState = tours
     .map((t) => ({ ...t, matches: t.matches.filter((m) => m.state === state) }))
     .filter((t) => t.matches.length > 0);
@@ -180,10 +189,10 @@ export function KalshiTennisBoard() {
           ))}
         </div>
         <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-          <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${stale ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+          <span className={`w-1.5 h-1.5 shrink-0 rounded-full animate-pulse ${stale ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden="true" />
           {stale && board
             ? `Prices from ${formatTime(board.fetched_at)} · updating…`
-            : 'Live prices from Kalshi, every ATP, WTA, Challenger and ITF match it lists · refreshes every minute'}
+            : `Live prices ${counts.live > 0 ? 'and scores ' : ''}from Kalshi, every ATP, WTA, Challenger and ITF match it lists · refreshes every ${counts.live > 0 ? '20 seconds' : 'minute'}`}
         </p>
       </div>
 
@@ -321,6 +330,39 @@ function PlayerName({ name, gender, lookup }: { name: string; gender: GenderCate
   });
 }
 
+/** One player's row of the scoreboard: games per set (tiebreak points raised), then points in the current game. */
+function SideScore({ score, side }: { score: NonNullable<KalshiTennisMatch['score']>; side: 0 | 1 }) {
+  const other = side === 0 ? 1 : 0;
+  const lastSet = score.sets.length - 1;
+  return (
+    <div className="flex shrink-0 items-center gap-1 text-sm tabular-nums">
+      {score.server === side && (
+        <span className="mr-0.5 h-1.5 w-1.5 rounded-full bg-brand-pink" role="img" aria-label="serving" title="Serving" />
+      )}
+      {score.sets.map((set, i) => {
+        const current = score.game !== null && i === lastSet;
+        const won = !current && set[side] > set[other];
+        return (
+          <span
+            key={i}
+            className={`w-5 text-center ${current || won ? 'font-extrabold text-slate-900' : 'font-semibold text-slate-400'}`}
+          >
+            <span className="sr-only">Set {i + 1}: </span>
+            {set[side]}
+            {score.tiebreaks[i] && !won && !current && <sup className="text-[9px]">{score.tiebreaks[i][side]}</sup>}
+          </span>
+        );
+      })}
+      {score.game && (
+        <span className="ml-0.5 w-7 rounded-md bg-pink-50 py-0.5 text-center text-xs font-extrabold text-[#E02263]">
+          <span className="sr-only">Game: </span>
+          {score.game[side]}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function MatchCard({ match, lookup }: { match: KalshiTennisMatch & { tourLabel: string }; lookup: PlayerLookup | null }) {
   const [comparing, setComparing] = useState(false);
   const comparisonId = useId();
@@ -352,6 +394,7 @@ function MatchCard({ match, lookup }: { match: KalshiTennisMatch & { tourLabel: 
           {final && (
             <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-900 text-white">Final</span>
           )}
+          {match.score?.note && <span className="shrink-0 capitalize">{match.score.note}</span>}
         </span>
         <a
           href={kalshiEventUrl(match.url, match.event, match.players.map((p) => p.name.split(' ').pop()).join(' vs '))}
@@ -388,10 +431,11 @@ function MatchCard({ match, lookup }: { match: KalshiTennisMatch & { tourLabel: 
                   </div>
                 )}
               </div>
+              {match.score && <SideScore score={match.score} side={i as 0 | 1} />}
               {final ? (
-                <span className={`text-xs font-bold ${lost ? 'text-slate-400' : 'text-emerald-700'}`}>{lost ? 'Lost' : 'Won'}</span>
+                <span className={`w-7 shrink-0 text-right text-xs font-bold ${lost ? 'text-slate-400' : 'text-emerald-700'}`}>{lost ? 'Lost' : 'Won'}</span>
               ) : (
-                <div className="text-right shrink-0">
+                <div className="w-12 text-right shrink-0">
                   <div className="text-base font-extrabold tabular-nums text-slate-900">{pct(p.prob)}</div>
                   {p.ask !== null && <div className="text-[10px] font-semibold text-slate-400 tabular-nums">Yes {Math.round(p.ask * 100)}¢</div>}
                 </div>

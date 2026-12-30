@@ -281,6 +281,17 @@ export interface KalshiTennisMatch {
   state: 'upcoming' | 'live' | 'final';
   /** Index into players of the winner, once settled. */
   winner: 0 | 1 | null;
+  /** Sides in the order of players; null before the first game or when Kalshi has no scoring for the match. */
+  score?: {
+    sets: [number, number][];
+    /** Tiebreak points per set, null for sets without one. */
+    tiebreaks: ([number, number] | null)[];
+    /** Points in the current game ('0', '15', '40', 'AD'); null once the match is over. */
+    game: [string, string] | null;
+    server: 0 | 1 | null;
+    /** How it ended when not played out, e.g. 'retired'. */
+    note: string | null;
+  } | null;
   players: KalshiTennisPlayer[];
 }
 

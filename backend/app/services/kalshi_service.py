@@ -447,6 +447,9 @@ TENNIS_TOURS = [
 ]
 TENNIS_FUTURES = [("atp", "KXATP"), ("wta", "KXWTA"), ("atp", "KXATP1RANK"), ("wta", "KXWTA1RANK")]
 TENNIS_FINISHED_DAYS = 3
+TENNIS_MILESTONES = ("tennis_tournament_singles", "tennis_tournament_doubles")
+LIVE_TTL = 15  # scores of open matches
+LIVE_BATCH = 100  # matches per live-data request
 
 
 def _events(client: httpx.Client, series: str, status: str, ttl: float) -> list[dict]:
@@ -468,6 +471,73 @@ def _events(client: httpx.Client, series: str, status: str, ttl: float) -> list[
     return _cached(("events", series, status), ttl, load)
 
 
+def _tennis_milestones(client: httpx.Client) -> dict[str, dict]:
+    """Kalshi's "milestone" for each match by event ticker: its id (for the live data), start time and status."""
+
+    def load() -> dict[str, dict]:
+        since = datetime.now(timezone.utc) - timedelta(days=TENNIS_FINISHED_DAYS + 1)
+        found: dict[str, dict] = {}
+        for kind in TENNIS_MILESTONES:
+            params = {"type": kind, "limit": 500, "minimum_start_date": since.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            for _ in range(MAX_PAGES):
+                data = _get(client, "/milestones", params)
+                for m in data.get("milestones") or []:
+                    for ticker in m.get("primary_event_tickers") or []:
+                        found[ticker] = {
+                            "id": m["id"], "start": m.get("start_date"), "status": (m.get("details") or {}).get("status"),
+                        }
+                params["cursor"] = data.get("cursor") or ""
+                if not params["cursor"]:
+                    break
+        return found
+
+    return _cached(("tennis-milestones",), SLOW_TTL, load)
+
+
+def _tennis_live(client: httpx.Client, ids: list[str], part: str) -> dict[str, dict]:
+    """Live data (status, set and game scores, server, winner) by milestone id."""
+    found: dict[str, dict] = {}
+    for i in range(0, len(ids), LIVE_BATCH):
+        batch = ids[i : i + LIVE_BATCH]
+
+        def load(batch=batch) -> dict[str, dict]:
+            data = _get(client, "/live_data/batch", {"milestone_ids": batch})
+            return {d["milestone_id"]: d.get("details") or {} for d in data.get("live_datas") or []}
+
+        ttl = LIVE_TTL if part == "open" else SLOW_TTL
+        found.update(_safe(lambda: _cached(("tennis-live", part, i), ttl, load), {}))
+    return found
+
+
+def _tennis_score(live: dict, competitors: list[str | None]) -> dict | None:
+    """Score with the sides in the order of competitors; None before the first game or without scoring."""
+    sides = {live.get("competitor1_id"): "competitor1", live.get("competitor2_id"): "competitor2"}
+    if not all(c and c in sides for c in competitors):
+        return None
+    a, b = (sides[c] for c in competitors)
+    rounds = list(zip(live.get(f"{a}_round_scores") or [], live.get(f"{b}_round_scores") or []))
+    if not rounds:
+        return None
+    game = None
+    if live.get("status") == "started":
+        advantage = live.get("advantage")
+        if advantage in competitors:
+            game = ["AD" if c == advantage else "40" for c in competitors]
+        else:
+            game = [str(live.get(f"{s}_current_round_score") or 0) for s in (a, b)]
+    server = live.get("server")
+    return {
+        "sets": [[x.get("score"), y.get("score")] for x, y in rounds],
+        "tiebreaks": [
+            [x["tiebreak_score"], y["tiebreak_score"]] if "tiebreak_score" in x and "tiebreak_score" in y else None
+            for x, y in rounds
+        ],
+        "game": game,
+        "server": competitors.index(server) if game and server in competitors else None,
+        "note": live.get("match_status") or None,  # e.g. "retired"
+    }
+
+
 def _rank_index(payload: dict | None) -> dict[str, dict]:
     """Folded player name → rank, points, country, flag from the stored ESPN rankings."""
     index: dict[str, dict] = {}
@@ -480,18 +550,31 @@ def _rank_index(payload: dict | None) -> dict[str, dict]:
     return index
 
 
-def _tennis_match(event: dict, series: str, ranks: dict[str, dict], now: float) -> dict | None:
+def _tennis_match(
+    event: dict, series: str, ranks: dict[str, dict], now: float, milestone: dict | None = None, live: dict | None = None
+) -> dict | None:
     markets = event.get("markets") or []
     if len(markets) != 2:
         return None
-    start = markets[0].get("occurrence_datetime") or markets[0].get("expected_expiration_time")
+    milestone, live = milestone or {}, live or {}
+    # The market's own times are when the match should be over, up to three hours after it starts.
+    start = milestone.get("start") or markets[0].get("occurrence_datetime") or markets[0].get("expected_expiration_time")
     try:
         start_ts = datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()
     except (AttributeError, ValueError):
         return None
     winner = next((i for i, m in enumerate(markets) if m.get("result") == "yes"), None)
-    if winner is None and any(m.get("status") != "active" for m in markets):
+    competitors = [(m.get("custom_strike") or {}).get("tennis_competitor") for m in markets]
+    if winner is None and live.get("status") == "closed" and live.get("winner") in competitors:
+        winner = competitors.index(live["winner"])  # over, but Kalshi hasn't settled the market yet
+    if winner is None and (live.get("status") == "closed" or any(m.get("status") != "active" for m in markets)):
         return None  # closed but not settled yet, or voided
+    if live:
+        in_play = live.get("status") == "started"
+    elif milestone:
+        in_play = milestone.get("status") in ("P", "live")
+    else:
+        in_play = start_ts <= now
     players = []
     for m in markets:
         name = m.get("yes_sub_title") or ""
@@ -503,8 +586,9 @@ def _tennis_match(event: dict, series: str, ranks: dict[str, dict], now: float) 
         "url": MARKET_URL.format(series=series.lower()),
         "tournament": (event.get("product_metadata") or {}).get("competition") or "",
         "start": start,
-        "state": "final" if winner is not None else "live" if start_ts <= now else "upcoming",
+        "state": "final" if winner is not None else "live" if in_play else "upcoming",
         "winner": winner,
+        "score": _tennis_score(live, competitors),
         "players": players,
     }
 
@@ -533,9 +617,18 @@ def tennis_board(rankings_payload: dict | None, part: str = "all") -> dict:
     jobs += [(s, "open", SLOW_TTL) for _, s in futures_list]
     # Kalshi rate-limits bursts. One shared client, so connections are reused.
     with httpx.Client(timeout=10) as client, ThreadPoolExecutor(max_workers=4) as pool:
+        milestones_job = pool.submit(lambda: _safe(lambda: _tennis_milestones(client), {}))
         fetched = dict(zip(jobs, pool.map(lambda j: _safe(lambda: _events(client, *j), []), jobs)))
+        milestones = milestones_job.result()
+        tickers = {e.get("event_ticker") for events in fetched.values() for e in events}
+        live = _tennis_live(client, sorted(m["id"] for t, m in milestones.items() if t in tickers), part)
 
     now = time.time()
+
+    def match_of(event: dict, series: str) -> dict | None:
+        milestone = milestones.get(event.get("event_ticker"), {})
+        return _tennis_match(event, series, ranks, now, milestone, live.get(milestone.get("id")))
+
     tours = []
     for key, label, series_list in TENNIS_TOURS:
         matches = [
@@ -543,7 +636,7 @@ def tennis_board(rankings_payload: dict | None, part: str = "all") -> dict:
             for s in series_list
             for st in statuses
             for e in fetched[(s, st, PRICE_TTL if st == "open" else SLOW_TTL)]
-            if (m := _tennis_match(e, s, ranks, now))
+            if (m := match_of(e, s))
         ]
         tours.append({"key": key, "label": label, "matches": sorted(matches, key=lambda m: m["start"])})
 
