@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Calendar, User, Trophy, Medal, Star, TrendingUp, ArrowLeftRight, ArrowLeft, Loader2, Building2, Shield, Award } from 'lucide-react';
+import { Calendar, User, Trophy, Medal, Star, TrendingUp, ArrowLeftRight, ArrowLeft, Loader2, Building2, Shield, Award, DollarSign } from 'lucide-react';
 import { UnifiedAthlete, HistoryPoint } from '@/types';
 import { getAthleteById, getAthleteHistory } from '@/lib/localDataService';
 import { AthleteImage } from '@/components/ui/AthleteImage';
@@ -23,6 +23,7 @@ interface TeamExtraInfo {
   titles?: number;
   total_trophies?: number;
   world_cup_titles?: number;
+  prize_money?: string;
 }
 
 /** Circular progress ring for a percentage (0–100). */
@@ -396,6 +397,18 @@ export default function PlayerClientPage({ playerId }: { playerId?: string }) {
                         </div>
                       </div>
                       <PercentRing value={athlete.winRate} />
+                    </div>
+                  )}
+
+                  {extra.prize_money && extra.prize_money !== 'Unknown' && (
+                    <div className="bg-slate-50 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 sm:gap-4 border border-slate-100">
+                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white flex items-center justify-center text-[#FA2E72] shadow-xs shrink-0">
+                        <DollarSign className="w-4 h-4 sm:w-5 sm:h-5" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] sm:text-xs font-semibold text-slate-400">Career Prize Money</div>
+                        <div className="font-bold text-slate-800 text-sm sm:text-lg tabular-nums">{extra.prize_money}</div>
+                      </div>
                     </div>
                   )}
                 </>

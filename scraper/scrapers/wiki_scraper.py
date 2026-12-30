@@ -52,6 +52,7 @@ class WikiScraper(BaseScraper):
             "Country": "country",
             "Turned pro": "turned_pro",
             "Singles record": "record",
+            "Prize money": "prize_money",
         }
 
         for row in infobox.select("tr"):
@@ -89,6 +90,15 @@ class WikiScraper(BaseScraper):
                             if match:
                                 enriched_data['wins'] = int(match.group(1))
                                 enriched_data['losses'] = int(match.group(2))
+                        elif field == 'prize_money':
+                            match = re.search(r"\$\s*([\d,]+)", raw_val)
+                            if match:
+                                try:
+                                    val = int(match.group(1).replace(",", ""))
+                                    if val > 0:
+                                        enriched_data[field] = f"${val:,}"
+                                except ValueError:
+                                    pass
                         else:
                             # Avoid overwriting if already have a better value
                             if field not in enriched_data or not enriched_data[field]:

@@ -218,19 +218,29 @@ class WTAScraper(BaseScraper):
                     except: pass
             
             # Prize Money
-            prize_money_el = soup.select_one(".profile-header__stat-block--prize-money .stat-block__stat")
-            if prize_money_el:
-                player_data["prize_money"] = prize_money_el.text.strip()
-            else:
-                # Fallback to checking all stat blocks
-                stat_blocks = soup.select(".profile-header__stat-block")
-                for block in stat_blocks:
-                    label = block.select_one(".stat-block__label")
-                    if label and "Prize Money" in label.text:
-                        val = block.select_one(".stat-block__stat")
-                        if val:
-                            player_data["prize_money"] = val.text.strip()
-                        break
+            import re
+            pm_matches = re.findall(r"prizeMoney&quot;:&quot;(\d+)&quot;", str(soup))
+            if not pm_matches:
+                pm_matches = re.findall(r'"prizeMoney"\s*:\s*"(\d+)"', str(soup))
+            if pm_matches:
+                # When multiple values exist (YTD and Career), the last one is Career Prize Money
+                pm_val = int(pm_matches[-1])
+                if pm_val > 0:
+                    player_data["prize_money"] = f"${pm_val:,}"
+            if "prize_money" not in player_data:
+                prize_money_el = soup.select_one(".profile-header__stat-block--prize-money .stat-block__stat")
+                if prize_money_el:
+                    player_data["prize_money"] = prize_money_el.text.strip()
+                else:
+                    # Fallback to checking all stat blocks
+                    stat_blocks = soup.select(".profile-header__stat-block")
+                    for block in stat_blocks:
+                        label = block.select_one(".stat-block__label")
+                        if label and "Prize Money" in label.text:
+                            val = block.select_one(".stat-block__stat")
+                            if val:
+                                player_data["prize_money"] = val.text.strip()
+                            break
 
             # Physical info (Height)
             height_el = None

@@ -161,6 +161,7 @@ def scrape_all_wta():
                         "name": name,
                         "first_name": fn,
                         "last_name": ln,
+                        "wta_id": p_info.get("id"),
                         "rank": rank,
                         "points": pts,
                         "country": country,
@@ -295,6 +296,152 @@ def scrape_all_wtt():
     return all_tt_players
 
 
+def _fetch_wiki_prize_money(session, name):
+    """Fetch career prize money from Wikipedia infobox, formatted as $XX,XXX,XXX."""
+    for suffix in ("", "_(tennis)"):
+        slug = name.replace(" ", "_") + suffix
+        url = f"https://en.wikipedia.org/wiki/{slug}"
+        try:
+            r = session.get(url, timeout=8)
+            if r.status_code != 200:
+                continue
+            soup = BeautifulSoup(r.text, "html.parser")
+            infobox = soup.select_one(".infobox")
+            if not infobox:
+                continue
+            for row in infobox.select("tr"):
+                lbl = row.select_one(".infobox-label")
+                dat = row.select_one(".infobox-data")
+                if lbl and dat and "prize" in lbl.text.lower():
+                    txt = dat.get_text(" ", strip=True)
+                    m = re.search(r"\$\s*([\d,]+)", txt)
+                    if m:
+                        val = int(m.group(1).replace(",", ""))
+                        if val > 0:
+                            return f"${val:,}"
+        except Exception:
+            pass
+    return None
+
+
+def _fetch_wta_prize_money(session, wta_id, name):
+    """Fetch career prize money from official WTA player page HTML JSON."""
+    if not wta_id:
+        return None
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    url = f"https://www.wtatennis.com/players/{wta_id}/{slug}"
+    try:
+        r = session.get(url, timeout=8)
+        if r.status_code == 200:
+            matches = re.findall(r"prizeMoney&quot;:&quot;(\d+)&quot;", r.text)
+            if len(matches) >= 2:
+                val = int(matches[-1])
+                if val > 0:
+                    return f"${val:,}"
+            elif len(matches) == 1:
+                val = int(matches[0])
+                if val > 0:
+                    return f"${val:,}"
+    except Exception:
+        pass
+    return None
+
+
+def _fetch_atp_prize_money_batch(atp_targets):
+    """Fetch official career prize money for ATP players via ATP hero JSON API."""
+    id_to_player = {}
+    for p in atp_targets:
+        href = p.get("href", "")
+        parts = [x for x in href.split("/") if x]
+        if "players" in parts:
+            idx = parts.index("players")
+            if idx + 2 < len(parts):
+                id_to_player[parts[idx + 2]] = p
+
+    if not id_to_player:
+        return 0
+
+    ids = list(id_to_player.keys())
+    results = {}
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            )
+            page.goto(f"https://www.atptour.com/en/-/www/players/hero/{ids[0]}?v=1", timeout=30000)
+            batch_size = 20
+            for i in range(0, len(ids), batch_size):
+                chunk = ids[i:i + batch_size]
+                batch_res = page.evaluate("""async (chunkIds) => {
+                    const out = {};
+                    await Promise.all(chunkIds.map(async (id) => {
+                        try {
+                            const r = await fetch('/en/-/www/players/hero/' + id + '?v=1');
+                            if (!r.ok) return;
+                            const d = await r.json();
+                            if (d && d.CareerPrizeFormatted) {
+                                out[id] = d.CareerPrizeFormatted;
+                            }
+                        } catch (e) {}
+                    }));
+                    return out;
+                }""", chunk)
+                if isinstance(batch_res, dict):
+                    results.update(batch_res)
+            browser.close()
+    except Exception as e:
+        print(f"  ⚠️ Official ATP prize money batch fetch error: {e}")
+
+    updated = 0
+    for pid, pm in results.items():
+        if pm and str(pm).startswith("$") and pid in id_to_player:
+            id_to_player[pid]["prize_money"] = str(pm).strip()
+            updated += 1
+    return updated
+
+
+def enrich_tennis_prize_money(atp_players, wta_players, max_rank=300):
+    """Concurrently enrich career prize money for top ATP & WTA players from official sources."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    print(f"\n💰 Enriching career prize money for Top {max_rank} ATP & WTA players...")
+    atp_targets = [p for p in atp_players if p.get("rank", 9999) <= max_rank]
+    wta_targets = [p for p in wta_players if p.get("rank", 9999) <= max_rank]
+
+    # 1. Official ATP API batch fetch
+    atp_official_count = _fetch_atp_prize_money_batch(atp_targets)
+    print(f"  ✅ Official ATP Tour API prize money fetched for {atp_official_count}/{len(atp_targets)} ATP players.")
+
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; TennisApp/1.0)"})
+
+    remaining_targets = [p for p in atp_targets if not p.get("prize_money")] + wta_targets
+
+    def worker(player):
+        pm = None
+        if player.get("gender") == "F" and player.get("wta_id"):
+            pm = _fetch_wta_prize_money(session, player["wta_id"], player["name"])
+        if not pm:
+            pm = _fetch_wiki_prize_money(session, player["name"])
+        if pm:
+            player["prize_money"] = pm
+        return bool(pm)
+
+    found_count = atp_official_count
+    with ThreadPoolExecutor(max_workers=15) as executor:
+        futures = [executor.submit(worker, p) for p in remaining_targets]
+        for f in as_completed(futures):
+            try:
+                if f.result():
+                    found_count += 1
+            except Exception:
+                pass
+
+    total_targets = len(atp_targets) + len(wta_targets)
+    print(f"  ✅ Enriched career prize money for {found_count}/{total_targets} top tennis players.")
+
+
 def get_all_scraped_data():
     """Load from local scratch cache or scrape live."""
     if os.path.exists(CACHE_FILE):
@@ -304,12 +451,17 @@ def get_all_scraped_data():
                 cached = json.load(f)
             if cached.get("atp") and cached.get("wta") and cached.get("tt"):
                 print(f"  Loaded {len(cached['atp'])} ATP, {len(cached['wta'])} WTA, {len(cached['tt'])} TT from cache.")
+                if not cached["atp"][0].get("prize_money"):
+                    enrich_tennis_prize_money(cached["atp"], cached["wta"])
+                    with open(CACHE_FILE, "w", encoding="utf-8") as fw:
+                        json.dump(cached, fw, ensure_ascii=False)
                 return cached["atp"], cached["wta"], cached["tt"]
         except Exception as e:
             print(f"  Error loading cache: {e}")
 
     atp_players = scrape_all_atp()
     wta_players = scrape_all_wta()
+    enrich_tennis_prize_money(atp_players, wta_players)
     tt_players = scrape_all_wtt()
 
     os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
@@ -444,6 +596,8 @@ def _persist_tennis(sconn, pconn, atp_players, wta_players):
     # Prepare rankings
     tennis_rankings = []
     active_tennis_updates = []
+    prize_money_hist_updates = []
+    prize_money_active_updates = []
 
     # ATP
     for p in atp_players:
@@ -453,12 +607,18 @@ def _persist_tennis(sconn, pconn, atp_players, wta_players):
         pid = resolve_tennis_hist_id(p["name"], fn, ln, 0, p["country"], None)
         tennis_rankings.append((pid, p["points"], p["rank"], TARGET_YEAR, TARGET_MONTH, TARGET_DAY))
         active_tennis_updates.append((p["rank"], p["points"], p["country"], datetime.now().isoformat(), p["name"].lower(), "M"))
+        if p.get("prize_money"):
+            prize_money_hist_updates.append((p["prize_money"], pid))
+            prize_money_active_updates.append((p["prize_money"], p["name"].lower(), "M"))
 
     # WTA
     for p in wta_players:
         pid = resolve_tennis_hist_id(p["name"], p["first_name"], p["last_name"], 1, p["country"], p.get("dob"))
         tennis_rankings.append((pid, p["points"], p["rank"], TARGET_YEAR, TARGET_MONTH, TARGET_DAY))
         active_tennis_updates.append((p["rank"], p["points"], p["country"], datetime.now().isoformat(), p["name"].lower(), "F"))
+        if p.get("prize_money"):
+            prize_money_hist_updates.append((p["prize_money"], pid))
+            prize_money_active_updates.append((p["prize_money"], p["name"].lower(), "F"))
 
     if new_tennis_players:
         print(f"    Inserting {len(new_tennis_players)} new tennis historical players in batch...")
@@ -514,6 +674,12 @@ def _persist_tennis(sconn, pconn, atp_players, wta_players):
         SET ranking = ?, country = ?, last_updated = ?
         WHERE LOWER(name) = ? AND gender = ?
     """, [(r[0], r[2], r[3], r[4], r[5]) for r in active_tennis_updates])
+    if prize_money_hist_updates:
+        scur.executemany("UPDATE tennis_players_historical SET prize_money = ? WHERE id = ?", prize_money_hist_updates)
+    if prize_money_active_updates:
+        scur.executemany("UPDATE players SET prize_money = ? WHERE LOWER(name) = ? AND gender = ?", prize_money_active_updates)
+    scur.execute("UPDATE tennis_players_historical SET prize_money = NULL WHERE prize_money LIKE ',%'")
+    scur.execute("UPDATE players SET prize_money = NULL WHERE prize_money LIKE ',%'")
     sconn.commit()
 
     execute_batch(pcur, """
@@ -521,6 +687,13 @@ def _persist_tennis(sconn, pconn, atp_players, wta_players):
         SET ranking = %s, country = %s, last_updated = NOW()
         WHERE LOWER(name) = %s AND gender = %s
     """, [(r[0], r[2], r[4], r[5]) for r in active_tennis_updates], page_size=500)
+    if prize_money_hist_updates:
+        print(f"    Updating prize_money for {len(prize_money_hist_updates)} tennis historical players in Neon...")
+        execute_batch(pcur, "UPDATE tennis_players_historical SET prize_money = %s WHERE id = %s", prize_money_hist_updates, page_size=500)
+    if prize_money_active_updates:
+        execute_batch(pcur, "UPDATE players SET prize_money = %s WHERE LOWER(name) = %s AND gender = %s", prize_money_active_updates, page_size=500)
+    pcur.execute("UPDATE tennis_players_historical SET prize_money = NULL WHERE prize_money LIKE ',%%'")
+    pcur.execute("UPDATE players SET prize_money = NULL WHERE prize_money LIKE ',%%'")
     pconn.commit()
     print("    ✅ Tennis persistence complete.")
 
