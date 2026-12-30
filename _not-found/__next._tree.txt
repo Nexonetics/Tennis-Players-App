@@ -1,2 +1,2 @@
-:HL["/Tennis-Players-App/_next/static/chunks/43a5p1la6pcr9.css","style"]
-0:{"tree":{"name":"","param":null,"prefetchHints":4176,"slots":{"children":{"name":"/_not-found","param":null,"prefetchHints":4192,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":4256,"slots":null}}}}},"staleTime":300,"buildId":"9M6XlD-ZCLe1nTMwibmFS"}
+:HL["/Tennis-Players-App/_next/static/chunks/05-g2e335vjz7.css","style"]
+0:{"tree":{"name":"","param":null,"prefetchHints":4176,"slots":{"children":{"name":"/_not-found","param":null,"prefetchHints":4192,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":4256,"slots":null}}}}},"staleTime":300,"buildId":"MrA8MiVRxDL0xQrRcsdVV"}
