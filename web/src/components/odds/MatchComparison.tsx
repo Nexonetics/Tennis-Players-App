@@ -115,6 +115,7 @@ export function MatchComparison({ id, a, b }: { id: string; a: UnifiedAthlete; b
           ))}
         </tbody>
       </table>
+      <MissingDetailsNote players={[a, b]} />
       {hasProfile(a) && hasProfile(b) && (
       <Link
         href={`/compare?${params.toString()}`}
@@ -187,7 +188,19 @@ export function DoublesComparison({ id, a, b }: { id: string; a: Pair; b: Pair }
           ))}
         </tbody>
       </table>
+      <MissingDetailsNote players={players} />
     </div>
+  );
+}
+
+/** Says why a player's column is mostly empty. */
+function MissingDetailsNote({ players }: { players: UnifiedAthlete[] }) {
+  const names = players.filter((p) => !hasProfile(p)).map((p) => p.name);
+  if (names.length === 0) return null;
+  return (
+    <p className="mt-2 text-center text-[11px] text-slate-500">
+      No ATP / WTA record for {new Intl.ListFormat('en').format(names)}, so only basic details are available.
+    </p>
   );
 }
 

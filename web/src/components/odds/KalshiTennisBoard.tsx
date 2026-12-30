@@ -4,12 +4,35 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftRight, Check, ChevronDown, Clock, Loader2 } from 'lucide-react';
 import { DoublesComparison, MatchComparison } from '@/components/odds/MatchComparison';
-import { buildPlayerLookup, hasProfile, marketGender, playerHref, unknownPlayer, type PlayerLookup } from '@/lib/kalshiPlayers';
+import { buildPlayerLookup, hasProfile, kalshiEventUrl, marketGender, playerHref, unknownPlayer, type PlayerLookup } from '@/lib/kalshiPlayers';
 import { getKalshiTennis, getKalshiTennisAthletes } from '@/lib/localDataService';
 import type { GenderCategory } from '@/lib/sports';
 import type { KalshiTennisBoard as Board, KalshiTennisMatch } from '@/types';
 
 const POLL_MS = 60_000;
+/** The backend refreshes finished matches every five minutes. */
+const FINISHED_POLL_MS = 300_000;
+/** The last board seen, shown at once on the next visit while new prices load. Older than this, it isn't shown. */
+const SAVED_KEY = 'kalshi_tennis_board';
+const SAVED_MAX_AGE_MS = 60 * 60_000;
+
+function readSavedBoard(): Board | null {
+  try {
+    const board = JSON.parse(window.localStorage.getItem(SAVED_KEY) ?? 'null') as Board | null;
+    return board && Date.now() - Date.parse(board.fetched_at) < SAVED_MAX_AGE_MS ? board : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBoard(board: Board) {
+  try {
+    window.localStorage.setItem(SAVED_KEY, JSON.stringify(board));
+  } catch {
+    // Storage full or blocked: the next visit just waits for the prices.
+  }
+}
+
 type View = 'matches' | 'futures';
 type MatchState = KalshiTennisMatch['state'];
 
@@ -39,7 +62,11 @@ function chipClass(active: boolean) {
 
 /** Every Kalshi tennis match (ATP, WTA, Challengers, ITF, doubles) and the tournament-winner markets. */
 export function KalshiTennisBoard() {
+  // undefined while loading, null when Kalshi can't be reached.
   const [board, setBoard] = useState<Board | null | undefined>(undefined);
+  const [finished, setFinished] = useState<Board | null | undefined>(undefined);
+  /** The board on screen is the saved one from an earlier visit. */
+  const [stale, setStale] = useState(false);
   const [view, setView] = useState<View>('matches');
   const [state, setState] = useState<MatchState>('upcoming');
   const [tour, setTour] = useState('all');
@@ -59,10 +86,33 @@ export function KalshiTennisBoard() {
 
   useEffect(() => {
     let cancelled = false;
-    const load = () => {
+    let finishedAt = 0;
+    const load = async () => {
       if (document.visibilityState !== 'visible') return;
-      getKalshiTennis().then((b) => !cancelled && setBoard((prev) => b ?? prev ?? null));
+      const open = await getKalshiTennis('open');
+      if (cancelled) return;
+      if (open) {
+        live = true;
+        setStale(false);
+        saveBoard(open);
+      }
+      setBoard((prev) => open ?? prev ?? null);
+      // After the open matches, not alongside: Kalshi rate-limits bursts, which would slow both down.
+      if (Date.now() - finishedAt < FINISHED_POLL_MS) return;
+      const done = await getKalshiTennis('finished');
+      if (cancelled) return;
+      if (done) finishedAt = Date.now();
+      setFinished((prev) => done ?? prev ?? null);
     };
+    // Show the last known board (this browser's, else the backend's) until live prices arrive.
+    let live = false;
+    const showSaved = async () => {
+      const saved = readSavedBoard() ?? (await getKalshiTennis('saved'));
+      if (!saved || live || cancelled) return;
+      setBoard(saved);
+      setStale(true);
+    };
+    showSaved();
     load();
     const timer = window.setInterval(load, POLL_MS);
     return () => {
@@ -71,7 +121,14 @@ export function KalshiTennisBoard() {
     };
   }, []);
 
-  const tours = useMemo(() => board?.tours ?? [], [board]);
+  const tours = useMemo(() => {
+    const done = new Map((finished?.tours ?? []).map((t) => [t.key, t.matches.filter((m) => m.state === 'final')]));
+    return (board?.tours ?? []).map((t) => {
+      const final = done.get(t.key) ?? [];
+      const finalEvents = new Set(final.map((m) => m.event));
+      return { ...t, matches: [...t.matches.filter((m) => !finalEvents.has(m.event)), ...final] };
+    });
+  }, [board, finished]);
   const counts = useMemo(() => {
     const c: Record<MatchState, number> = { upcoming: 0, live: 0, final: 0 };
     for (const t of tours) for (const m of t.matches) c[m.state] += 1;
@@ -123,8 +180,10 @@ export function KalshiTennisBoard() {
           ))}
         </div>
         <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-          Live prices from Kalshi, every ATP, WTA, Challenger and ITF match it lists · refreshes every minute
+          <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${stale ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+          {stale && board
+            ? `Prices from ${formatTime(board.fetched_at)} · updating…`
+            : 'Live prices from Kalshi, every ATP, WTA, Challenger and ITF match it lists · refreshes every minute'}
         </p>
       </div>
 
@@ -154,7 +213,7 @@ export function KalshiTennisBoard() {
                   state === value ? 'border-brand-pink text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
-                {label} <span className="opacity-60 tabular-nums">{counts[value]}</span>
+                {label} <span className="opacity-60 tabular-nums">{value === 'final' && finished === undefined ? '…' : counts[value]}</span>
               </button>
             ))}
           </div>
@@ -172,7 +231,12 @@ export function KalshiTennisBoard() {
             </div>
           )}
 
-          {groups.length === 0 ? (
+          {groups.length === 0 && state === 'final' && finished === undefined ? (
+            <p className="flex items-center justify-center gap-2 py-16 text-sm font-medium text-slate-500">
+              <Loader2 className="w-5 h-5 animate-spin text-brand-pink" aria-hidden="true" />
+              Loading finished matches…
+            </p>
+          ) : groups.length === 0 ? (
             <div className="bg-white rounded-3xl p-8 sm:p-10 text-center border border-slate-200 shadow-xs">
               <p className="text-slate-700 font-semibold">
                 No {state === 'final' ? 'finished' : state} tennis matches on Kalshi right now.
@@ -290,7 +354,7 @@ function MatchCard({ match, lookup }: { match: KalshiTennisMatch & { tourLabel: 
           )}
         </span>
         <a
-          href={match.url}
+          href={kalshiEventUrl(match.url, match.event, match.players.map((p) => p.name.split(' ').pop()).join(' vs '))}
           target="_blank"
           rel="noopener noreferrer"
           className="shrink-0 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline"
@@ -371,7 +435,7 @@ function FuturesCard({ market, lookup }: { market: Board['futures'][number]; loo
             </p>
           )}
         </div>
-        <a href={market.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[11px] font-bold text-emerald-700 hover:underline">
+        <a href={kalshiEventUrl(market.url, market.event, market.title)} target="_blank" rel="noopener noreferrer" className="shrink-0 text-[11px] font-bold text-emerald-700 hover:underline">
           Kalshi ↗
         </a>
       </div>

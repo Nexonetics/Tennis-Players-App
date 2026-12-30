@@ -238,6 +238,28 @@ const TEAM_SEARCH_SYNONYMS: Record<string, string[]> = Object.entries(TEAM_NAME_
   {} as Record<string, string[]>
 );
 
+/**
+ * Some tennis records carry another player's photo link. They are different people, so keep them all but leave the
+ * photo only on the likely owner: Wikipedia file names contain the surname ('Olivo_WMQ22.jpg'), ATP photo codes start
+ * with its initial ('c0ow' is Carboni). Otherwise the first keeps it.
+ */
+function removeBorrowedPhotos(athletes: UnifiedAthlete[]): void {
+  const byPhoto = new Map<string, UnifiedAthlete[]>();
+  for (const a of athletes) {
+    if (a.imageUrl) byPhoto.set(a.imageUrl, [...(byPhoto.get(a.imageUrl) ?? []), a]);
+  }
+  for (const [url, sharing] of byPhoto) {
+    if (sharing.length < 2) continue;
+    const initial = /player-gladiator-headshot\/([a-z])/i.exec(url)?.[1].toLowerCase();
+    const fileName = url.includes('wikimedia.org') ? url.toLowerCase() : '';
+    const surnames = (a: UnifiedAthlete) => a.name.toLowerCase().split(/[\s-]+/).slice(1);
+    const fits = (a: UnifiedAthlete) =>
+      surnames(a).some((part) => (fileName ? part.length > 2 && fileName.includes(part) : part[0] === initial));
+    const owner = sharing.find(fits) ?? sharing[0];
+    for (const a of sharing) if (a !== owner) a.imageUrl = undefined;
+  }
+}
+
 function canonicalTeamKey(name: string): string {
   const lower = name.toLowerCase().trim();
   return TEAM_NAME_ALIASES[lower] ?? lower;
@@ -298,6 +320,7 @@ export async function getAthletesBySport(
     }
 
     const converted = rawList.map((item) => toUnifiedAthlete(item, sport));
+    if (sport === 'Tennis') removeBorrowedPhotos(converted);
 
     // Group by gender to ensure strict deduplication & sequential unique ranks per gender
     const menAthletes: UnifiedAthlete[] = [];
@@ -742,11 +765,14 @@ export async function getKalshiTennisAthletes(): Promise<UnifiedAthlete[]> {
   });
 }
 
-/** Every Kalshi tennis match (all tours) and tournament-winner markets. */
-export async function getKalshiTennis(): Promise<KalshiTennisBoard | null> {
+/**
+ * Kalshi tennis: open matches and tournament-winner markets, or the matches finished in the last days.
+ * 'saved' is the last open board the backend loaded: quick, but its prices can be hours old (see fetched_at).
+ */
+export async function getKalshiTennis(part: 'open' | 'finished' | 'saved'): Promise<KalshiTennisBoard | null> {
   if (typeof window === 'undefined') return null;
   try {
-    const res = await fetch(`${API_BASE_URL}/kalshi/tennis`, { signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(`${API_BASE_URL}/kalshi/tennis${part === 'saved' ? '/saved' : `?part=${part}`}`, { signal: AbortSignal.timeout(30_000) });
     if (!res.ok) return null;
     const data = (await res.json()) as KalshiTennisBoard;
     return Array.isArray(data?.tours) ? data : null;

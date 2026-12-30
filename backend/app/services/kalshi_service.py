@@ -12,6 +12,7 @@ requests, so the site reads it through the backend:
 A "yes" contract pays $1 if it comes true, so its price is the market's probability.
 """
 import logging
+import random
 import re
 import time
 import unicodedata
@@ -69,17 +70,33 @@ _SYNONYMS = {"miss": "mississippi", "ul": "louisiana", "state": "st", "saint": "
 # --- Kalshi API -------------------------------------------------------------------------------------------------
 
 
+def _rate_limit_wait(headers: httpx.Headers, attempt: int) -> float:
+    """Seconds until Kalshi will take another request, from its x-ratelimit-* headers.
+
+    Callers get a budget (600, refilled over a few seconds) and most requests cost 100 of it. The random part
+    keeps parallel requests from all retrying at the same moment.
+    """
+    try:
+        limit, left, cost = (float(headers[f"x-ratelimit-{k}"]) for k in ("limit", "remaining", "cost"))
+        refill_per_second = (limit - left) / float(headers["x-ratelimit-reset"])
+        return max(0.0, cost - left) / refill_per_second + random.uniform(0.1, 0.6)
+    except (KeyError, ValueError, ZeroDivisionError):
+        return float(headers.get("retry-after") or 2 * (attempt + 1))
+
+
 def _get(client: httpx.Client, path: str, params: dict) -> dict:
-    for attempt in range(4):
+    for attempt in range(10):
         wait = 1 + attempt
         try:
             resp = client.get(API_URL + path, params=params)
             if resp.status_code != 429 and resp.status_code < 500:
                 break
-            if resp.status_code == 429:  # rate limited: back off longer
-                wait = float(resp.headers.get("retry-after") or 2 * (attempt + 1))
+            if resp.status_code == 429:
+                wait = _rate_limit_wait(resp.headers, attempt)
+            elif attempt >= 3:
+                break
         except httpx.TransportError:
-            if attempt == 3:
+            if attempt >= 3:
                 raise
         time.sleep(min(wait, 8))
     resp.raise_for_status()
@@ -432,7 +449,7 @@ TENNIS_FUTURES = [("atp", "KXATP"), ("wta", "KXWTA"), ("atp", "KXATP1RANK"), ("w
 TENNIS_FINISHED_DAYS = 3
 
 
-def _events(series: str, status: str, ttl: float) -> list[dict]:
+def _events(client: httpx.Client, series: str, status: str, ttl: float) -> list[dict]:
     """Events with their markets: open ones, or those settled in the last TENNIS_FINISHED_DAYS."""
 
     def load() -> list[dict]:
@@ -440,13 +457,12 @@ def _events(series: str, status: str, ttl: float) -> list[dict]:
         if status == "settled":
             params["min_close_ts"] = int(time.time()) - TENNIS_FINISHED_DAYS * 86400
         events: list[dict] = []
-        with httpx.Client(timeout=10) as client:
-            for _ in range(MAX_PAGES):
-                data = _get(client, "/events", params)
-                events.extend(data.get("events") or [])
-                params["cursor"] = data.get("cursor") or ""
-                if not params["cursor"]:
-                    break
+        for _ in range(MAX_PAGES):
+            data = _get(client, "/events", params)
+            events.extend(data.get("events") or [])
+            params["cursor"] = data.get("cursor") or ""
+            if not params["cursor"]:
+                break
         return events
 
     return _cached(("events", series, status), ttl, load)
@@ -504,13 +520,20 @@ def _futures_prob(market: dict) -> float | None:
     return round((bid + ask) / 2, 4)
 
 
-def tennis_board(rankings_payload: dict | None) -> dict:
-    """Every open or recently finished Kalshi tennis match, by tour, plus tournament-winner and #1-ranking markets."""
+def tennis_board(rankings_payload: dict | None, part: str = "all") -> dict:
+    """Every open or recently finished Kalshi tennis match, by tour, plus tournament-winner and #1-ranking markets.
+
+    part="open" leaves out finished matches, part="finished" has only those. Asking Kalshi for everything at once
+    trips its rate limit, and the retries make a cold load take 10+ seconds, so the site loads the parts in turn.
+    """
+    statuses = {"open": ("open",), "finished": ("settled",)}.get(part, ("open", "settled"))
+    futures_list = [] if part == "finished" else TENNIS_FUTURES
     ranks = _rank_index(rankings_payload)
-    jobs = [(s, st, PRICE_TTL if st == "open" else SLOW_TTL) for _, _, ss in TENNIS_TOURS for s in ss for st in ("open", "settled")]
-    jobs += [(s, "open", SLOW_TTL) for _, s in TENNIS_FUTURES]
-    with ThreadPoolExecutor(max_workers=4) as pool:  # Kalshi rate-limits bursts
-        fetched = dict(zip(jobs, pool.map(lambda j: _safe(lambda: _events(*j), []), jobs)))
+    jobs = [(s, st, PRICE_TTL if st == "open" else SLOW_TTL) for _, _, ss in TENNIS_TOURS for s in ss for st in statuses]
+    jobs += [(s, "open", SLOW_TTL) for _, s in futures_list]
+    # Kalshi rate-limits bursts. One shared client, so connections are reused.
+    with httpx.Client(timeout=10) as client, ThreadPoolExecutor(max_workers=4) as pool:
+        fetched = dict(zip(jobs, pool.map(lambda j: _safe(lambda: _events(client, *j), []), jobs)))
 
     now = time.time()
     tours = []
@@ -518,14 +541,14 @@ def tennis_board(rankings_payload: dict | None) -> dict:
         matches = [
             m
             for s in series_list
-            for st in ("open", "settled")
+            for st in statuses
             for e in fetched[(s, st, PRICE_TTL if st == "open" else SLOW_TTL)]
             if (m := _tennis_match(e, s, ranks, now))
         ]
         tours.append({"key": key, "label": label, "matches": sorted(matches, key=lambda m: m["start"])})
 
     futures = []
-    for tour, s in TENNIS_FUTURES:
+    for tour, s in futures_list:
         for e in fetched[(s, "open", SLOW_TTL)]:
             players = sorted(
                 ({"name": m.get("yes_sub_title"), "prob": p} for m in e.get("markets") or [] if (p := _futures_prob(m)) is not None),

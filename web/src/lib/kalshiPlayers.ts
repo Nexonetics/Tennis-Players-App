@@ -52,6 +52,15 @@ export function buildPlayerLookup(athletes: UnifiedAthlete[]): PlayerLookup {
   };
 }
 
+/**
+ * The event's own Kalshi page: …/markets/kxitfmatch/bax-vs-matsuda/kxitfmatch-26dec29baxmat. The API's url is only
+ * the series page (…/markets/kxitfmatch), which lists other matches. The middle part is just a readable label.
+ */
+export function kalshiEventUrl(seriesUrl: string, event: string, label: string): string {
+  const slug = nameTokens(label).join('-') || 'event';
+  return `${seriesUrl.replace(/\/+$/, '')}/${slug}/${encodeURIComponent(event.toLowerCase())}`;
+}
+
 /** Men's or women's market, from its series in the Kalshi link (…/kxitfwmatch, …/kxwtadoubles). */
 export function marketGender(url: string): GenderCategory {
   return /\/kx(wta|itfw)/i.test(url) ? 'Women' : 'Men';

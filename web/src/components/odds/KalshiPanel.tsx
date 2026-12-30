@@ -6,6 +6,7 @@ import type { CbbGame, KalshiGame, KalshiGameDetail } from '@/types';
 import type { GamePrediction, Side } from '@/lib/cbbModel';
 import type { CbbLiveScore } from '@/lib/cbbLiveScores';
 import { getKalshiGameDetail, type OddsSport } from '@/lib/localDataService';
+import { kalshiEventUrl } from '@/lib/kalshiPlayers';
 import { teamName } from '@/components/cbb/shared';
 
 /** The page's sport and the Kalshi data for the shown league, keyed by game id. */
@@ -175,7 +176,7 @@ export function KalshiMarket({
           )}
         </span>
         <a
-          href={k.url}
+          href={kalshiEventUrl(k.url, k.event, `${game.away.name} vs ${game.home.name}`)}
           target="_blank"
           rel="noopener noreferrer"
           className="shrink-0 text-[10px] sm:text-[11px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline whitespace-nowrap"

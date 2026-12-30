@@ -113,10 +113,13 @@ export const SportsProviderInner: React.FC<{ children: React.ReactNode }> = ({ c
   const getNavHref = useCallback(
     (baseHref: string) => {
       if (baseHref === '/') return '/';
+      const path = normalizePath(baseHref);
+      // Other pages (the odds pages) don't use the selection, so keep their URLs clean.
+      if (!URL_SYNCED_PATHS.includes(path)) return `${path}/`;
       const params = new URLSearchParams();
       params.set('sport', sport);
       params.set('gender', gender);
-      return `${normalizePath(baseHref)}/?${params.toString()}`;
+      return `${path}/?${params.toString()}`;
     },
     [sport, gender]
   );
@@ -156,7 +159,8 @@ export const useSports = () => {
       setSportAndGender: () => {},
       getNavHref: (baseHref: string) => {
         if (baseHref === '/') return '/';
-        return `${normalizePath(baseHref)}/?sport=Tennis&gender=Men`;
+        const path = normalizePath(baseHref);
+        return URL_SYNCED_PATHS.includes(path) ? `${path}/?sport=Tennis&gender=Men` : `${path}/`;
       },
     };
   }
