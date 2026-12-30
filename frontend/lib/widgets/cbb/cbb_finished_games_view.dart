@@ -10,6 +10,7 @@ import '../../models/college_basketball.dart';
 import '../../providers/college_basketball_provider.dart';
 import '../../services/cbb_live_scores_service.dart';
 import 'cbb_game_card.dart';
+import 'cbb_kalshi_panel.dart';
 import 'cbb_result_card.dart';
 import 'cbb_shared_widgets.dart';
 
@@ -45,6 +46,10 @@ class _CbbFinishedGamesViewState extends State<CbbFinishedGamesView> {
     final teamsById = provider.teamsById;
     final query = provider.finishedQuery.trim();
     final nextDayLabel = provider.nextFinishedDayLabel;
+    final kalshiGames = provider.activeKalshiGames;
+    final allBoardGames = <FinishedBoardGame>[
+      for (final s in sections) ...s.boardGames,
+    ];
 
     if (_searchController.text != provider.finishedQuery) {
       _searchController.value = TextEditingValue(
@@ -94,6 +99,13 @@ class _CbbFinishedGamesViewState extends State<CbbFinishedGamesView> {
           },
         ),
         const SizedBox(height: 14),
+        if (kalshiGames.isNotEmpty && allBoardGames.isNotEmpty) ...[
+          CbbKalshiScorecard(
+            games: allBoardGames,
+            kalshiGames: kalshiGames,
+          ),
+          const SizedBox(height: 16),
+        ],
         for (var i = 0; i < sections.length; i++) ...[
           if (i > 0) const SizedBox(height: 20),
           _FinishedDayBlock(
@@ -103,6 +115,7 @@ class _CbbFinishedGamesViewState extends State<CbbFinishedGamesView> {
             onRetry: provider.retryFinishedGames,
             isPlayers: provider.isTennis,
             isCollege: provider.sport.isCollege,
+            provider: provider,
           ),
         ],
         if (nextDayLabel != null) ...[
@@ -196,6 +209,7 @@ class _FinishedDayBlock extends StatelessWidget {
   final Future<void> Function() onRetry;
   final bool isPlayers;
   final bool isCollege;
+  final CollegeBasketballProvider provider;
 
   const _FinishedDayBlock({
     required this.section,
@@ -204,6 +218,7 @@ class _FinishedDayBlock extends StatelessWidget {
     required this.onRetry,
     this.isPlayers = false,
     this.isCollege = true,
+    required this.provider,
   });
 
   @override
@@ -362,6 +377,16 @@ class _FinishedDayBlock extends StatelessWidget {
                 started: true,
                 live: section.boardGames[i].live,
                 isPlayers: isPlayers,
+                kalshiGame:
+                    provider.kalshiGameFor(section.boardGames[i].game.id),
+                kalshiDetail:
+                    provider.kalshiDetailFor(section.boardGames[i].game.id),
+                isKalshiDetailLoading:
+                    provider.isKalshiDetailLoading(section.boardGames[i].game.id),
+                hasKalshiDetailLoaded:
+                    provider.hasKalshiDetailLoaded(section.boardGames[i].game.id),
+                onLoadKalshiDetail: () =>
+                    provider.loadKalshiGameDetail(section.boardGames[i].game.id),
               ),
             ],
             if (section.otherResults.isNotEmpty) const SizedBox(height: 16),

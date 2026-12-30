@@ -587,8 +587,9 @@ void main() {
       await tester.pumpWidget(_wrapWithApp(provider));
       await tester.pumpAndSettle();
 
-      // g1 (Duke vs Kansas) was marked Final by ESPN -> moved off Upcoming & live
-      expect(find.text('Upcoming & live'), findsOneWidget);
+      // g1 (Duke vs Kansas) was marked Final by ESPN -> moved off Upcoming/Live
+      expect(find.text('Upcoming'), findsOneWidget);
+      expect(find.text('Live'), findsOneWidget);
       expect(find.text('Finished'), findsOneWidget);
       expect(
         find.text('1 finished game moved to the Finished tab →'),
@@ -658,13 +659,13 @@ void main() {
       expect(find.text('Mon, Nov 30'), findsOneWidget);
       expect(find.text('UConn'), findsOneWidget);
 
-      // Switch back to Upcoming & live -> Upset watch filter remained intact
+      // Switch back to Upcoming -> Upset watch filter remained intact
       tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position
           .jumpTo(0);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Upcoming & live'));
+      await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(provider.filter, CbbGameFilter.upsets);
       expect(find.text('Gonzaga'), findsWidgets);

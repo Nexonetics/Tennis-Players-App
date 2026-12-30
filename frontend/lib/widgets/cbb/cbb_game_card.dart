@@ -8,8 +8,10 @@ library;
 import 'package:flutter/material.dart';
 import '../../domain/cbb_model.dart';
 import '../../models/college_basketball.dart';
+import '../../models/kalshi.dart';
 import '../../services/cbb_live_scores_service.dart';
 import 'cbb_books_table.dart';
+import 'cbb_kalshi_panel.dart';
 import 'cbb_prediction_panel.dart';
 import 'cbb_shared_widgets.dart';
 
@@ -20,6 +22,11 @@ class CbbGameCard extends StatefulWidget {
   final CbbLiveScore? live;
   final bool highlighted;
   final bool isPlayers;
+  final KalshiGame? kalshiGame;
+  final KalshiGameDetail? kalshiDetail;
+  final bool isKalshiDetailLoading;
+  final bool hasKalshiDetailLoaded;
+  final VoidCallback? onLoadKalshiDetail;
 
   const CbbGameCard({
     super.key,
@@ -29,6 +36,11 @@ class CbbGameCard extends StatefulWidget {
     this.live,
     this.highlighted = false,
     this.isPlayers = false,
+    this.kalshiGame,
+    this.kalshiDetail,
+    this.isKalshiDetailLoading = false,
+    this.hasKalshiDetailLoaded = false,
+    this.onLoadKalshiDetail,
   });
 
   @override
@@ -289,6 +301,19 @@ class _CbbGameCardState extends State<CbbGameCard> {
               ),
             ),
           ],
+
+          if (widget.kalshiGame != null)
+            CbbKalshiMarketSection(
+              game: game,
+              kalshi: widget.kalshiGame!,
+              prediction: prediction,
+              live: live,
+              started: widget.started,
+              detail: widget.kalshiDetail,
+              isDetailLoading: widget.isKalshiDetailLoading,
+              hasDetailLoaded: widget.hasKalshiDetailLoaded,
+              onLoadDetail: widget.onLoadKalshiDetail ?? () {},
+            ),
 
           // Expandable section buttons
           if (prediction != null || game.books.isNotEmpty) ...[

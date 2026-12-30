@@ -3,6 +3,7 @@
 library;
 
 import '../models/college_basketball.dart';
+import '../models/kalshi.dart';
 import '../services/cbb_live_scores_service.dart';
 import '../services/college_basketball_service.dart';
 
@@ -30,6 +31,7 @@ class CollegeBasketballRepository {
     OddsSport sport = OddsSport.collegeBasketball,
     bool forceRefresh = false,
   }) async {
+    if (sport.isKalshiTennis) return null;
     final cached = _cachedBySport[sport];
     if (!forceRefresh && cached != null) {
       return cached;
@@ -74,6 +76,21 @@ class CollegeBasketballRepository {
 
   Future<List<EspnCbbGame>> fetchScoreboard(String slug, String day) {
     return _liveScoresService.fetchScoreboard(slug, day);
+  }
+
+  Future<KalshiPrices?> fetchKalshiPrices(OddsSport sport) {
+    return _service.fetchKalshiPrices(sport);
+  }
+
+  Future<KalshiGameDetail?> fetchKalshiGameDetail(
+    OddsSport sport,
+    String gameId,
+  ) {
+    return _service.fetchKalshiGameDetail(sport, gameId);
+  }
+
+  Future<KalshiTennisBoard?> fetchKalshiTennis() {
+    return _service.fetchKalshiTennis();
   }
 
   void dispose() {

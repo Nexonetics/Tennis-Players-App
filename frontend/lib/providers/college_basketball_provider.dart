@@ -10,7 +10,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../domain/cbb_model.dart';
+import '../domain/kalshi_analysis.dart';
 import '../models/college_basketball.dart';
+import '../models/kalshi.dart';
 import '../repositories/college_basketball_repository.dart';
 import '../services/cbb_live_scores_service.dart';
 import '../services/college_basketball_service.dart';
@@ -25,17 +27,19 @@ const int kFinishedInitialDays = 2;
 const int kFinishedMaxDays = 14;
 const Duration kFinishedRefreshInterval = Duration(seconds: 60);
 const Duration kFinishedStalePreDuration = Duration(hours: 6);
+const Duration kKalshiPollInterval = Duration(seconds: 60);
 
 enum CbbTab { games, teams }
 
-enum CbbGamesSubTab { upcoming, finished, upsets, mismatch }
+enum CbbGamesSubTab { upcoming, live, finished, upsets, mismatch }
 
 enum FinishedDayStatus { loading, ok, error }
 
 enum CbbGameFilter {
   all('All games'),
   leans('With a lean'),
-  upsets('Upset watch');
+  upsets('Upset watch'),
+  kalshi('Kalshi disagrees');
 
   final String label;
   const CbbGameFilter(this.label);
@@ -249,11 +253,54 @@ class CollegeBasketballProvider with ChangeNotifier {
   final Map<String, CbbScoreboardDay> _finishedCache = {};
   final Set<String> _finishedInFlightKeys = {};
 
+  final Map<OddsSport, KalshiPrices> _kalshiBySport = {};
+  final Map<String, KalshiGameDetail?> _kalshiDetailCache = {};
+  final Set<String> _kalshiDetailLoading = {};
+  final Set<String> _kalshiDetailRequested = {};
+  KalshiTennisBoard? _kalshiTennisBoard;
+  bool _isLoadingKalshiTennis = false;
+  String? _kalshiTennisError;
+
   bool _isScreenActive = false;
   bool _livePollInFlight = false;
+  bool _kalshiPollInFlight = false;
   Timer? _liveTimer;
   Timer? _finishedTimer;
+  Timer? _kalshiTimer;
   bool _isDisposed = false;
+
+  KalshiTennisBoard? get kalshiTennisBoard => _kalshiTennisBoard;
+  bool get isLoadingKalshiTennis => _isLoadingKalshiTennis;
+  String? get kalshiTennisError => _kalshiTennisError;
+
+  String get activeLeagueKey {
+    switch (_sport) {
+      case OddsSport.collegeBasketball:
+        return _gender == CbbGender.women ? 'women' : 'men';
+      case OddsSport.tennis:
+        return _gender == CbbGender.women ? 'wta' : 'atp';
+      case OddsSport.nba:
+        return 'nba';
+      case OddsSport.nfl:
+        return 'nfl';
+      case OddsSport.kalshiTennis:
+        return '';
+    }
+  }
+
+  Map<String, KalshiGame> get activeKalshiGames =>
+      _kalshiBySport[_sport]?.leagues[activeLeagueKey] ?? const {};
+
+  KalshiGame? kalshiGameFor(String gameId) => activeKalshiGames[gameId];
+
+  KalshiGameDetail? kalshiDetailFor(String gameId) =>
+      _kalshiDetailCache['${_sport.slug}:$gameId'];
+
+  bool hasKalshiDetailLoaded(String gameId) =>
+      _kalshiDetailCache.containsKey('${_sport.slug}:$gameId');
+
+  bool isKalshiDetailLoading(String gameId) =>
+      _kalshiDetailLoading.contains('${_sport.slug}:$gameId');
 
   // Cached derived views for active league/now
   CbbLeague? _cachedTeamsLeague;
@@ -315,35 +362,63 @@ class CollegeBasketballProvider with ChangeNotifier {
     return result;
   }
 
-  /// Active odds-board games not yet marked final by ESPN.
-  List<AnalysedCbbGame> get upcomingGames => analysedGames
+  bool _isInPlay(AnalysedCbbGame a) {
+    final state = _liveScores[a.game.id]?.state;
+    return state == CbbLiveState.live || (a.started && state == null);
+  }
+
+  List<AnalysedCbbGame> get _notFinalGames => analysedGames
       .where((a) => _liveScores[a.game.id]?.state != CbbLiveState.finalState)
       .toList();
 
+  /// Active odds-board games not yet started or marked live/final.
+  List<AnalysedCbbGame> get upcomingGames =>
+      _notFinalGames.where((a) => !_isInPlay(a)).toList();
+
+  /// Active odds-board games currently in play (started or ESPN live).
+  List<AnalysedCbbGame> get liveGames =>
+      _notFinalGames.where(_isInPlay).toList();
+
   /// Number of recent odds-board games moved to the Finished tab.
-  int get finishedBoardCount => analysedGames.length - upcomingGames.length;
+  int get finishedBoardCount => analysedGames.length - _notFinalGames.length;
 
   Map<CbbGameFilter, int> get filterCounts {
     final upcoming = upcomingGames;
+    final kalshiGames = activeKalshiGames;
     return {
       CbbGameFilter.all: upcoming.length,
       CbbGameFilter.leans: upcoming.where((a) => a.leans.isNotEmpty).length,
       CbbGameFilter.upsets:
           upcoming.where((a) => a.prediction?.recordsDisagree == true).length,
+      CbbGameFilter.kalshi: upcoming
+          .where((a) => kalshiDisagrees(a.game, kalshiGames[a.game.id], a.started))
+          .length,
     };
   }
 
   List<AnalysedCbbGame> get visibleGames {
-    final list = upcomingGames.where((a) {
-      switch (_filter) {
-        case CbbGameFilter.all:
-          return true;
-        case CbbGameFilter.leans:
-          return a.leans.isNotEmpty;
-        case CbbGameFilter.upsets:
-          return a.prediction?.recordsDisagree == true;
-      }
-    }).toList();
+    final isLiveTab = _gamesSubTab == CbbGamesSubTab.live;
+    final base = isLiveTab ? liveGames : upcomingGames;
+    final kalshiGames = activeKalshiGames;
+
+    final list = isLiveTab
+        ? List<AnalysedCbbGame>.from(base)
+        : base.where((a) {
+            switch (_filter) {
+              case CbbGameFilter.all:
+                return true;
+              case CbbGameFilter.leans:
+                return a.leans.isNotEmpty;
+              case CbbGameFilter.upsets:
+                return a.prediction?.recordsDisagree == true;
+              case CbbGameFilter.kalshi:
+                return kalshiDisagrees(
+                  a.game,
+                  kalshiGames[a.game.id],
+                  a.started,
+                );
+            }
+          }).toList();
 
     int isLiveUpset(AnalysedCbbGame a) =>
         findUpset(a.prediction, _liveScores[a.game.id])?.kind ==
@@ -730,6 +805,11 @@ class CollegeBasketballProvider with ChangeNotifier {
 
   Future<void> loadInitialData() async {
     final targetSport = _sport;
+    if (targetSport.isKalshiTennis) {
+      _loadedSports.add(targetSport);
+      await loadKalshiTennis();
+      return;
+    }
     if (_isLoading || _loadedSports.contains(targetSport)) return;
     _isLoading = true;
     _loadErrorBySport[targetSport] = null;
@@ -753,12 +833,17 @@ class CollegeBasketballProvider with ChangeNotifier {
     if (_isScreenActive && _sport == targetSport) {
       await pollLiveScores(forceBuildMap: true);
       _triggerScoreboardPollsForActiveTab();
+      unawaited(pollKalshi());
     }
   }
 
   Future<void> refreshFromBackend() async {
-    if (_isLoading) return;
     final targetSport = _sport;
+    if (targetSport.isKalshiTennis) {
+      await loadKalshiTennis(force: true);
+      return;
+    }
+    if (_isLoading) return;
     _loadErrorBySport[targetSport] = null;
     try {
       final loaded = await _repository.getLatestData(
@@ -774,7 +859,10 @@ class CollegeBasketballProvider with ChangeNotifier {
       _loadErrorBySport[targetSport] = e.toString();
     }
     _safeNotify();
-    await pollLiveScores(forceDue: true, forceBuildMap: true);
+    await Future.wait([
+      pollLiveScores(forceDue: true, forceBuildMap: true),
+      pollKalshi(),
+    ]);
     _triggerScoreboardPollsForActiveTab();
   }
 
@@ -803,7 +891,10 @@ class CollegeBasketballProvider with ChangeNotifier {
             : 'Odds updated',
       );
       _safeNotify();
-      await pollLiveScores(forceDue: true, forceBuildMap: true);
+      await Future.wait([
+        pollLiveScores(forceDue: true, forceBuildMap: true),
+        pollKalshi(),
+      ]);
       _triggerScoreboardPollsForActiveTab();
       return true;
     } on AdminAuthException catch (e) {
@@ -830,6 +921,9 @@ class CollegeBasketballProvider with ChangeNotifier {
     _finishedQuery = '';
     _refreshNotice = null;
     _liveScores = const {};
+    if (_filter == CbbGameFilter.kalshi) {
+      _filter = CbbGameFilter.all;
+    }
     _invalidateAnalysedCache();
     _safeNotify();
 
@@ -837,9 +931,14 @@ class CollegeBasketballProvider with ChangeNotifier {
       unawaited(loadInitialData());
     } else if (_isScreenActive) {
       _syncPollingTimers();
-      unawaited(pollLiveScores(forceBuildMap: true));
-      _triggerScoreboardPollsForActiveTab();
-    } else {
+      if (next.isKalshiTennis) {
+        unawaited(loadKalshiTennis());
+      } else {
+        unawaited(pollLiveScores(forceBuildMap: true));
+        unawaited(pollKalshi());
+        _triggerScoreboardPollsForActiveTab();
+      }
+    } else if (!next.isKalshiTennis) {
       _triggerScoreboardPollsForActiveTab();
     }
   }
@@ -976,7 +1075,7 @@ class CollegeBasketballProvider with ChangeNotifier {
   }
 
   void _triggerScoreboardPollsForActiveTab() {
-    if (_tab != CbbTab.games) return;
+    if (_sport.isKalshiTennis || _tab != CbbTab.games) return;
     if (_gamesSubTab == CbbGamesSubTab.finished) {
       unawaited(pollFinishedGames(onlyDueOrMissing: true));
     } else if (_gamesSubTab == CbbGamesSubTab.upsets) {
@@ -986,7 +1085,8 @@ class CollegeBasketballProvider with ChangeNotifier {
           maxDays: kFinishedInitialDays,
         ),
       );
-    } else if (_gamesSubTab == CbbGamesSubTab.upcoming) {
+    } else if (_gamesSubTab == CbbGamesSubTab.upcoming ||
+        _gamesSubTab == CbbGamesSubTab.live) {
       unawaited(_pollUpcomingScoreboardDays());
     }
   }
@@ -997,32 +1097,120 @@ class CollegeBasketballProvider with ChangeNotifier {
       _liveTimer = null;
       _finishedTimer?.cancel();
       _finishedTimer = null;
+      _kalshiTimer?.cancel();
+      _kalshiTimer = null;
       return;
     }
 
-    if (_liveTimer == null) {
-      _liveTimer = Timer.periodic(
-        kLiveRefreshInterval,
-        (_) => unawaited(pollLiveScores()),
-      );
-      unawaited(pollLiveScores(forceBuildMap: true));
-    }
+    if (!_sport.isKalshiTennis) {
+      if (_liveTimer == null) {
+        _liveTimer = Timer.periodic(
+          kLiveRefreshInterval,
+          (_) => unawaited(pollLiveScores()),
+        );
+        unawaited(pollLiveScores(forceBuildMap: true));
+      }
 
-    final needsScoreboardTimer = _tab == CbbTab.games &&
-        (_gamesSubTab == CbbGamesSubTab.finished ||
-            _gamesSubTab == CbbGamesSubTab.upsets ||
-            _gamesSubTab == CbbGamesSubTab.upcoming);
-    if (needsScoreboardTimer) {
-      if (_finishedTimer == null) {
-        _finishedTimer = Timer.periodic(
+      final needsScoreboardTimer = _tab == CbbTab.games &&
+          (_gamesSubTab == CbbGamesSubTab.finished ||
+              _gamesSubTab == CbbGamesSubTab.upsets ||
+              _gamesSubTab == CbbGamesSubTab.upcoming ||
+              _gamesSubTab == CbbGamesSubTab.live);
+      if (needsScoreboardTimer) {
+        _finishedTimer ??= Timer.periodic(
           kFinishedRefreshInterval,
           (_) => _triggerScoreboardPollsForActiveTab(),
         );
+        _triggerScoreboardPollsForActiveTab();
+      } else {
+        _finishedTimer?.cancel();
+        _finishedTimer = null;
       }
-      _triggerScoreboardPollsForActiveTab();
     } else {
+      _liveTimer?.cancel();
+      _liveTimer = null;
       _finishedTimer?.cancel();
       _finishedTimer = null;
+    }
+
+    if (_kalshiTimer == null) {
+      _kalshiTimer = Timer.periodic(
+        kKalshiPollInterval,
+        (_) => unawaited(_pollActiveKalshi()),
+      );
+      unawaited(_pollActiveKalshi());
+    }
+  }
+
+  Future<void> _pollActiveKalshi() async {
+    if (_sport.isKalshiTennis) {
+      await loadKalshiTennis(silent: true);
+    } else {
+      await pollKalshi();
+    }
+  }
+
+  Future<void> pollKalshi() async {
+    final targetSport = _sport;
+    if (targetSport.isKalshiTennis || _kalshiPollInFlight || _isDisposed) return;
+    _kalshiPollInFlight = true;
+    try {
+      final prices = await _repository.fetchKalshiPrices(targetSport);
+      if (prices != null && !_isDisposed) {
+        _kalshiBySport[targetSport] = prices;
+        _safeNotify();
+      }
+    } finally {
+      _kalshiPollInFlight = false;
+    }
+  }
+
+  Future<void> loadKalshiTennis({bool force = false, bool silent = false}) async {
+    if (_isLoadingKalshiTennis || _isDisposed) return;
+    if (!force && !silent && _kalshiTennisBoard != null) return;
+    if (!silent) {
+      _isLoadingKalshiTennis = true;
+      _kalshiTennisError = null;
+      _safeNotify();
+    }
+    try {
+      final board = await _repository.fetchKalshiTennis();
+      if (_isDisposed) return;
+      if (board != null) {
+        _kalshiTennisBoard = board;
+        _kalshiTennisError = null;
+      } else if (_kalshiTennisBoard == null) {
+        _kalshiTennisError = "Couldn't reach Kalshi. Retrying every minute.";
+      }
+    } catch (e) {
+      if (_kalshiTennisBoard == null) {
+        _kalshiTennisError = "Couldn't reach Kalshi. Retrying every minute.";
+      }
+    } finally {
+      _isLoadingKalshiTennis = false;
+      _safeNotify();
+    }
+  }
+
+  Future<KalshiGameDetail?> loadKalshiGameDetail(String gameId) async {
+    final targetSport = _sport;
+    if (targetSport.isKalshiTennis) return null;
+    final cacheKey = '${targetSport.slug}:$gameId';
+    if (_kalshiDetailRequested.contains(cacheKey)) {
+      return _kalshiDetailCache[cacheKey];
+    }
+    if (_kalshiDetailLoading.contains(cacheKey)) return null;
+
+    _kalshiDetailLoading.add(cacheKey);
+    _safeNotify();
+    try {
+      final detail = await _repository.fetchKalshiGameDetail(targetSport, gameId);
+      _kalshiDetailCache[cacheKey] = detail;
+      _kalshiDetailRequested.add(cacheKey);
+      return detail;
+    } finally {
+      _kalshiDetailLoading.remove(cacheKey);
+      _safeNotify();
     }
   }
 
@@ -1296,6 +1484,7 @@ class CollegeBasketballProvider with ChangeNotifier {
     _isDisposed = true;
     _liveTimer?.cancel();
     _finishedTimer?.cancel();
+    _kalshiTimer?.cancel();
     if (_ownsRepository) {
       _repository.dispose();
     }

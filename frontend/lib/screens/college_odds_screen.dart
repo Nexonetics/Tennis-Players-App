@@ -19,6 +19,7 @@ import '../widgets/cbb/cbb_shared_widgets.dart';
 import '../widgets/cbb/cbb_standings_view.dart';
 import '../widgets/cbb/cbb_top_leans_section.dart';
 import '../widgets/cbb/cbb_upsets_view.dart';
+import '../widgets/cbb/kalshi_tennis_view.dart';
 
 class CollegeOddsScreen extends StatefulWidget {
   final bool isActive;
@@ -180,33 +181,42 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                     selected: provider.sport,
                     onChanged: provider.setSport,
                   ),
-                  const SizedBox(height: 12),
-                  _TopControlBar(
-                    provider: provider,
-                    onFetchPressed: () => _handleFetchLatestOdds(provider),
-                  ),
-                  if (provider.refreshNotice != null) ...[
-                    const SizedBox(height: 8),
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        provider.refreshNotice!.text,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: provider.refreshNotice!.ok
-                              ? CbbColors.emerald700
-                              : CbbColors.rose700,
+                  if (!provider.sport.isKalshiTennis) ...[
+                    const SizedBox(height: 12),
+                    _TopControlBar(
+                      provider: provider,
+                      onFetchPressed: () => _handleFetchLatestOdds(provider),
+                    ),
+                    if (provider.refreshNotice != null) ...[
+                      const SizedBox(height: 8),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          provider.refreshNotice!.text,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: provider.refreshNotice!.ok
+                                ? CbbColors.emerald700
+                                : CbbColors.rose700,
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                   const SizedBox(height: 14),
                 ],
               ),
             ),
           ),
-          if (provider.isLoading && provider.data == null)
+          if (provider.sport.isKalshiTennis)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset),
+              sliver: SliverToBoxAdapter(
+                child: KalshiTennisView(provider: provider),
+              ),
+            )
+          else if (provider.isLoading && provider.data == null)
             SliverFillRemaining(
               hasScrollBody: false,
               child: Center(
@@ -489,7 +499,10 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
       ];
     }
 
-    final upcoming = provider.upcomingGames;
+    final isLiveTab = provider.gamesSubTab == CbbGamesSubTab.live;
+    final upcoming = isLiveTab ? provider.liveGames : provider.upcomingGames;
+    final otherCount =
+        isLiveTab ? provider.upcomingGames.length : provider.liveGames.length;
     final finishedCount = provider.finishedBoardCount;
     if (upcoming.isEmpty) {
       return [
@@ -502,9 +515,11 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
               child: Column(
                 children: [
                   Text(
-                    finishedCount > 0
-                        ? 'All $finishedCount ${finishedCount == 1 ? 'game has' : 'games have'} finished.'
-                        : 'No upcoming games in the latest odds pull.',
+                    isLiveTab
+                        ? 'No ${league.title} games are live right now.'
+                        : finishedCount > 0 && otherCount == 0
+                            ? 'All $finishedCount ${finishedCount == 1 ? 'game has' : 'games have'} finished.'
+                            : 'No upcoming games in the latest odds pull.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 15,
@@ -514,9 +529,11 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    finishedCount > 0
-                        ? 'Full scores and records are on the Finished tab.'
-                        : 'Odds last pulled ${provider.timeAgo(league.oddsUpdatedAt)}.',
+                    isLiveTab
+                        ? 'Games move here once they start, with live scores from ESPN.'
+                        : finishedCount > 0 && otherCount == 0
+                            ? 'Full scores and records are on the Finished tab.'
+                            : 'Odds last pulled ${provider.timeAgo(league.oddsUpdatedAt)}.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 13,
@@ -525,16 +542,26 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                   ),
                   const SizedBox(height: 14),
                   OutlinedButton(
-                    onPressed: provider.showFinishedGames,
+                    onPressed: otherCount > 0
+                        ? () => provider.setGamesSubTab(
+                              isLiveTab
+                                  ? CbbGamesSubTab.upcoming
+                                  : CbbGamesSubTab.live,
+                            )
+                        : provider.showFinishedGames,
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(48, 48),
                       foregroundColor: CbbColors.pinkDark,
                       side: const BorderSide(color: CbbColors.pinkBorder),
                       shape: const StadiumBorder(),
                     ),
-                    child: const Text(
-                      'See finished games →',
-                      style: TextStyle(fontWeight: FontWeight.bold),
+                    child: Text(
+                      otherCount > 0
+                          ? (isLiveTab
+                              ? 'See upcoming games →'
+                              : 'See live games →')
+                          : 'See finished games →',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
@@ -558,14 +585,16 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _OddsFreshnessBanner(provider: provider, league: league),
-              const SizedBox(height: 14),
-              CbbTopLeansSection(
-                entries: provider.topLeans,
-                upcomingCount: provider.upcomingGamesCount,
-                onSelectGame: _scrollToGame,
-              ),
-              const SizedBox(height: 14),
-              _FiltersAndSortBar(provider: provider, counts: counts),
+              if (!isLiveTab) ...[
+                const SizedBox(height: 14),
+                CbbTopLeansSection(
+                  entries: provider.topLeans,
+                  upcomingCount: provider.upcomingGamesCount,
+                  onSelectGame: _scrollToGame,
+                ),
+                const SizedBox(height: 14),
+                _FiltersAndSortBar(provider: provider, counts: counts),
+              ],
               if (finishedCount > 0) ...[
                 const SizedBox(height: 10),
                 _FinishedMovedBanner(
@@ -611,6 +640,14 @@ class _CollegeOddsScreenState extends State<CollegeOddsScreen>
                     live: provider.liveScores[game.id],
                     highlighted: _highlightedGameId == game.id,
                     isPlayers: provider.isTennis,
+                    kalshiGame: provider.kalshiGameFor(game.id),
+                    kalshiDetail: provider.kalshiDetailFor(game.id),
+                    isKalshiDetailLoading:
+                        provider.isKalshiDetailLoading(game.id),
+                    hasKalshiDetailLoaded:
+                        provider.hasKalshiDetailLoaded(game.id),
+                    onLoadKalshiDetail: () =>
+                        provider.loadKalshiGameDetail(game.id),
                   ),
                 );
               },
@@ -713,6 +750,8 @@ class _SportSelectorBar extends StatelessWidget {
         return Icons.sports_football_rounded;
       case OddsSport.tennis:
         return Icons.sports_tennis_rounded;
+      case OddsSport.kalshiTennis:
+        return Icons.candlestick_chart_rounded;
     }
   }
 
@@ -898,7 +937,8 @@ class _GamesSubTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
-      (value: CbbGamesSubTab.upcoming, label: 'Upcoming & live'),
+      (value: CbbGamesSubTab.upcoming, label: 'Upcoming'),
+      (value: CbbGamesSubTab.live, label: 'Live'),
       (value: CbbGamesSubTab.finished, label: 'Finished'),
       (value: CbbGamesSubTab.upsets, label: 'Upsets'),
       (value: CbbGamesSubTab.mismatch, label: 'Mismatch'),
@@ -1225,10 +1265,14 @@ class _FiltersAndSortBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final hasKalshi = provider.activeKalshiGames.isNotEmpty;
+    final filters = CbbGameFilter.values
+        .where((f) => f != CbbGameFilter.kalshi || hasKalshi)
+        .toList();
     final chips = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: CbbGameFilter.values.map((f) {
+        children: filters.map((f) {
           final selected = provider.filter == f;
           final count = counts[f] ?? 0;
           return Padding(

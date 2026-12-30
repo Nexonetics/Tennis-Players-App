@@ -7,12 +7,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:http/http.dart' as http;
 import '../models/college_basketball.dart';
+import '../models/kalshi.dart';
 import 'logging_http_client.dart';
 
 const String _defaultCbbApiUrl =
     'https://nc63xjpnqlcdhyektcwmj2lwgy0agsbh.lambda-url.us-east-1.on.aws';
 const String _bundledAssetPath = 'assets/data/college_basketball.json';
 const Duration _fetchTimeout = Duration(seconds: 10);
+const Duration _kalshiTimeout = Duration(seconds: 30);
 const Duration _refreshTimeout = Duration(seconds: 60);
 
 class AdminAuthException implements Exception {
@@ -132,6 +134,59 @@ class CollegeBasketballService {
       return body['detail'].toString();
     }
     return 'HTTP $status';
+  }
+
+  /// Live Kalshi prices for the games on a sport's odds board.
+  Future<KalshiPrices?> fetchKalshiPrices(OddsSport sport) async {
+    if (sport.isKalshiTennis) return null;
+    try {
+      final response = await _client
+          .get(Uri.parse('$baseUrl/odds/${sport.slug}/kalshi'))
+          .timeout(_kalshiTimeout);
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return null;
+      final map = Map<String, dynamic>.from(decoded);
+      if (map['leagues'] is! Map) return null;
+      return KalshiPrices.fromJson(map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// One game's Kalshi price history and player props; null when not listed.
+  Future<KalshiGameDetail?> fetchKalshiGameDetail(
+    OddsSport sport,
+    String gameId,
+  ) async {
+    if (sport.isKalshiTennis) return null;
+    try {
+      final encodedId = Uri.encodeComponent(gameId);
+      final response = await _client
+          .get(Uri.parse('$baseUrl/odds/${sport.slug}/kalshi/$encodedId'))
+          .timeout(_kalshiTimeout);
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map) return null;
+      return KalshiGameDetail.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Every Kalshi tennis match (all tours) and tournament-winner markets.
+  Future<KalshiTennisBoard?> fetchKalshiTennis() async {
+    try {
+      final response = await _client
+          .get(Uri.parse('$baseUrl/kalshi/tennis'))
+          .timeout(_kalshiTimeout);
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map || decoded['tours'] is! List) return null;
+      return KalshiTennisBoard.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
   }
 
   void dispose() {

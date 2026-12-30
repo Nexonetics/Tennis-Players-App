@@ -15,7 +15,13 @@ enum OddsSport {
   ),
   nba('nba', 'NBA', 'NBA Odds', 'NBA'),
   nfl('nfl', 'NFL', 'NFL Odds', 'NFL'),
-  tennis('tennis', 'Tennis', 'Tennis Odds', 'tennis');
+  tennis('tennis', 'Tennis', 'Tennis Odds', 'tennis'),
+  kalshiTennis(
+    'kalshi-tennis',
+    'Kalshi Tennis',
+    'Kalshi Tennis',
+    'Kalshi tennis',
+  );
 
   final String slug;
   final String shortLabel;
@@ -26,6 +32,7 @@ enum OddsSport {
 
   bool get isCollege => this == OddsSport.collegeBasketball;
   bool get isTennis => this == OddsSport.tennis;
+  bool get isKalshiTennis => this == OddsSport.kalshiTennis;
   bool get hasGenderToggle => isCollege || isTennis;
 }
 
@@ -508,6 +515,8 @@ class CollegeBasketballData {
         return nba;
       case OddsSport.nfl:
         return nfl;
+      case OddsSport.kalshiTennis:
+        return null;
     }
   }
 
