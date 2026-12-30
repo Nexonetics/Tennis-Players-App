@@ -517,17 +517,6 @@ function ComparePageContent() {
       playerB.winRate !== undefined ? `${playerB.winRate}%` : null,
       better(playerA.winRate, playerB.winRate)
     );
-    const form = (p: UnifiedAthlete) => (p.recentForm ? `${p.recentForm.wins}/${p.recentForm.losses}` : null);
-    const formPct = (p: UnifiedAthlete) =>
-      p.recentForm ? p.recentForm.wins / (p.recentForm.wins + p.recentForm.losses) : null;
-    add(
-      `ITF W/L, ${playerA.recentForm?.days ?? playerB.recentForm?.days} days`,
-      form(playerA),
-      form(playerB),
-      better(formPct(playerA), formPct(playerB))
-    );
-    const last5 = (p: UnifiedAthlete) => (p.recentForm ? p.recentForm.last5.split('').join(' ') : null);
-    add('Last 5, newest first', last5(playerA), last5(playerB));
     add('Career Prize Money', prizeA, prizeB, better(moneyValue(prizeA), moneyValue(prizeB)));
     add('Points', playerA.points, playerB.points, better(numericPoints(playerA.points), numericPoints(playerB.points)));
   }

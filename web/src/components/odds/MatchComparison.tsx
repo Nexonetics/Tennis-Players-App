@@ -5,7 +5,7 @@ import type { UnifiedAthlete } from '@/types';
 import { AthleteImage } from '@/components/ui/AthleteImage';
 import { better, extraStr, moneyValue, splitStyle, type Slot } from '@/lib/compareStats';
 import { athleteSlug, formatMonthYear } from '@/lib/format';
-import { playerHref } from '@/lib/kalshiPlayers';
+import { hasProfile, playerHref } from '@/lib/kalshiPlayers';
 import { formatRank, isRanked } from '@/lib/sports';
 
 const countryText = (p: UnifiedAthlete) => (p.country !== 'Unknown' ? p.country : null);
@@ -115,7 +115,7 @@ export function MatchComparison({ id, a, b }: { id: string; a: UnifiedAthlete; b
           ))}
         </tbody>
       </table>
-      {a.id && b.id && (
+      {hasProfile(a) && hasProfile(b) && (
       <Link
         href={`/compare?${params.toString()}`}
         className="mt-3 flex items-center justify-center gap-1.5 rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -217,12 +217,12 @@ function Side({ athlete, slot, compact = false }: { athlete: UnifiedAthlete; slo
         />
       </span>
       <span className={`w-full font-bold text-slate-900 break-words ${compact ? 'text-[10px] sm:text-xs' : 'text-xs'}`}>{athlete.name}</span>
-      {athlete.id && (
+      {hasProfile(athlete) && (
         <span className="text-[11px] font-bold text-slate-500 group-hover:text-brand-pink group-hover:underline">Player details</span>
       )}
     </>
   );
-  return athlete.id ? (
+  return hasProfile(athlete) ? (
     <Link href={playerHref(athlete)} className={className}>
       {content}
     </Link>

@@ -4,8 +4,8 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftRight, Check, ChevronDown, Clock, Loader2 } from 'lucide-react';
 import { DoublesComparison, MatchComparison } from '@/components/odds/MatchComparison';
-import { buildPlayerLookup, marketGender, playerHref, unknownPlayer, type PlayerLookup } from '@/lib/kalshiPlayers';
-import { getAthletesBySport, getKalshiTennis } from '@/lib/localDataService';
+import { buildPlayerLookup, hasProfile, marketGender, playerHref, unknownPlayer, type PlayerLookup } from '@/lib/kalshiPlayers';
+import { getKalshiTennis, getKalshiTennisAthletes } from '@/lib/localDataService';
 import type { GenderCategory } from '@/lib/sports';
 import type { KalshiTennisBoard as Board, KalshiTennisMatch } from '@/types';
 
@@ -49,7 +49,7 @@ export function KalshiTennisBoard() {
 
   useEffect(() => {
     let cancelled = false;
-    getAthletesBySport('Tennis')
+    getKalshiTennisAthletes()
       .then((athletes) => !cancelled && setLookup(() => buildPlayerLookup(athletes)))
       .catch((err) => console.error('Failed to load tennis player profiles', err));
     return () => {
@@ -245,7 +245,7 @@ function PlayerName({ name, gender, lookup }: { name: string; gender: GenderCate
     return (
       <React.Fragment key={part}>
         {i > 0 && ' / '}
-        {athlete ? (
+        {athlete && hasProfile(athlete) ? (
           <Link href={playerHref(athlete)} title={`${part}: player details`} className="hover:text-brand-pink hover:underline">
             {part}
           </Link>

@@ -4,6 +4,9 @@ import type { GenderCategory } from './sports';
 /** Finds the player profile behind a name on a Kalshi market; null when we have no confident match. */
 export type PlayerLookup = (name: string, gender: GenderCategory) => UnifiedAthlete | null;
 
+/** Whether the player is in our own ATP / WTA data, and so has a details page and can be opened in Compare. */
+export const hasProfile = (athlete: UnifiedAthlete) => athlete.id !== '' && !athlete.id.startsWith('k-');
+
 const nameTokens = (name: string) =>
   name
     .normalize('NFKD')

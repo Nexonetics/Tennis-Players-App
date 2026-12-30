@@ -319,9 +319,6 @@ export interface KalshiTennisPlayersFile {
   form: Record<string, [number, number, string]>;
 }
 
-/** kalshi_tennis_results.json, by player id: [date, result, opponent, opponent's player id or '', tournament and round]. */
-export type KalshiMatchResult = [string, 'W' | 'L', string, string, string];
-
 /** GET /odds/{sport}/kalshi: Kalshi prices keyed by league, then odds-board game id. */
 export interface KalshiPrices {
   fetched_at: string | null;
